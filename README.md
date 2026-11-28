@@ -24,9 +24,11 @@ b) Install the Android Studio.
 
 a) Open the SDK Manager from the Android Studio start dialog.
 
-b) Install the SDK packages for the API level we currently target (currently Android API level 35 / Android 15).
+b) Install the SDK packages for the API level we currently target (Android API level 36 / Android 16).
 
 c) Install the Android ndk version 27.2.12479018
+
+d) Install **Android SDK Command-line Tools (latest)** under SDK Tools. The legacy SDK Tools `tools/bin` version of `apkanalyzer` is incompatible with JDK 17.
 
 ### 3) Install Gradle
 
@@ -41,7 +43,11 @@ You will need to adjust the paths based on the specific packages we are using.
     export JAVA_HOME=/usr/local/jdk-17.0.13
     export ANDROID_HOME=/opt/Android/SDK
     export ANDROID_NDK_HOME=/opt/Android/SDK/ndk/27.2.12479018
-    export PATH=$PATH:/usr/local/gradle/gradle-7.6/bin:/usr/local/android-studio/bin:/usr/local/jdk-17.0.13/bin:/opt/Android/SDK/platform-tools:/opt/Android/SDK/emulator:/opt/Android/SDK/tools/:/opt/Android/SDK/tools/bin
+    export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH:/usr/local/gradle/gradle-8.12/bin:/usr/local/android-studio/bin:$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator"
+
+Restart your shell or source the updated configuration, then check `command -v apkanalyzer`. It should resolve to `$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer`, not the legacy `$ANDROID_HOME/tools/bin/apkanalyzer`. The project build and deploy scripts prioritize the modern tools for Android; direct Cordova commands such as `cordova run` rely on your shell's PATH.
+
+Cordova may print `ANDROID_SDK_ROOT=undefined (DEPRECATED)` even when `ANDROID_HOME` is correctly configured. This is informational; do not set `ANDROID_SDK_ROOT` just to suppress it.
 
 ### 5) Configure an emulator if needed
 
