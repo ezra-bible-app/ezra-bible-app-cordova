@@ -2,10 +2,13 @@ diff --git a/node_modules/sqlite3/binding.gyp b/node_modules/sqlite3/binding.gyp
 index 019df41..2fe3635 100644
 --- a/node_modules/sqlite3/binding.gyp
 +++ b/node_modules/sqlite3/binding.gyp
-@@ -9,6 +9,20 @@
+@@ -9,6 +9,23 @@
        "target_name": "<(module_name)",
        "include_dirs": ["<!(node -e \"require('nan')\")"],
        "conditions": [
++        ["OS=='android'", {
++            "ldflags": ["-Wl,-z,max-page-size=16384"]
++        }],
 +        ["is_ios==1", {
 +            "type": "shared_library",
 +            "xcode_settings": {
@@ -23,7 +26,7 @@ index 019df41..2fe3635 100644
          ["sqlite != 'internal'", {
              "include_dirs": [ "<(sqlite)/include" ],
              "libraries": [
-@@ -42,12 +56,38 @@
+@@ -42,12 +59,38 @@
        "target_name": "action_after_build",
        "type": "none",
        "dependencies": [ "<(module_name)" ],
