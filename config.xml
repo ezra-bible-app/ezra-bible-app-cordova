@@ -51,6 +51,8 @@
         <preference name="AndroidPersistentFileLocation" value="Compatibility" />
         <preference name="resizeOnFullScreen" value="true" />
         <preference name="StatusBarOverlaysWebView" value="false" />
+        <preference name="StatusBarBackgroundColor" value="#f2f5f7" />
+        <preference name="StatusBarStyle" value="default" />
         <preference name="AndroidWindowSplashScreenIconBackgroundColor" value="#FFFFFF" />
         <preference name="AndroidWindowSplashScreenAnimatedIcon" value="ezra-bible-app/icons/ezra-android-launch.png" />
         <preference name="AndroidInsecureFileModeEnabled" value="true" />
