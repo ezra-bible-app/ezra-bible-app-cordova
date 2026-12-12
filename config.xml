@@ -19,6 +19,13 @@
     <platform name="android">
         <hook src="hooks/update_build_gradle.js" type="before_build" />
         <hook src="hooks/deploy_app_sources.js" type="before_build" />
+        <resource-file src="native-android/EzraWindowInsets.java" target="app/src/main/java/net/ezrabibleapp/cordova/EzraWindowInsets.java" />
+        <config-file target="res/xml/config.xml" parent="/*">
+            <feature name="EzraWindowInsets">
+                <param name="android-package" value="net.ezrabibleapp.cordova.EzraWindowInsets" />
+                <param name="onload" value="true" />
+            </feature>
+        </config-file>
         <edit-config file="AndroidManifest.xml" mode="merge" target="/manifest/supports-screens">
             <supports-screens android:largeScreens="true" android:normalScreens="true" android:resizeableActivity="false" android:smallScreens="true" android:xlargeScreens="true" />
         </edit-config>
