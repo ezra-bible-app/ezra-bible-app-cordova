@@ -59,7 +59,8 @@
     </platform>
     <platform name="ios">
         <hook src="hooks/deploy_app_sources.js" type="before_prepare" />
-        <preference name="deployment-target" value="13.0" />
+        <hook src="hooks/update_ios_deployment_target.js" type="after_prepare" />
+        <preference name="deployment-target" value="15.0" />
         <preference name="resizeOnFullScreen" value="true" />
         <preference name="StatusBarStyle" value="lightcontent" />
         <preference name="StatusBarOverlaysWebView" value="false" />

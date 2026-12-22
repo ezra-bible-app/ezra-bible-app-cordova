@@ -59,6 +59,12 @@ Follow the [instructions in the Cordova install guide](https://cordova.apache.or
 
  2) Run the script `build.sh`
 
+For iOS, the configured deployment target is also applied to the generated
+CordovaLib project by an `after_prepare` hook. Run `cordova prepare ios` before
+building directly in Xcode, including after regenerating the iOS platform.
+The deeplinks plugin regenerates `ul_web_hooks/ios` during preparation, so
+preserve any local changes there first.
+
 ## 7) Deploying the app to a device
 
 Connect the Android device with a USB cable and make sure it is listed when invoking `adb devices`.
