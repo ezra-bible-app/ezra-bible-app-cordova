@@ -62,6 +62,8 @@ Follow the [instructions in the Cordova install guide](https://cordova.apache.or
 For iOS, the configured deployment target is also applied to the generated
 CordovaLib project by an `after_prepare` hook. Run `cordova prepare ios` before
 building directly in Xcode, including after regenerating the iOS platform.
+Another hook adapts the pinned Moodle keyboard plugin's settings header for
+Cordova iOS 7 while retaining its keyboard-resizing fixes.
 The deeplinks plugin regenerates `ul_web_hooks/ios` during preparation, so
 preserve any local changes there first.
 

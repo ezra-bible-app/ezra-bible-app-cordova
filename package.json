@@ -55,7 +55,7 @@
     ]
   },
   "devDependencies": {
-    "@moodlehq/cordova-plugin-ionic-keyboard": "^2.2.0-moodle.4",
+    "@moodlehq/cordova-plugin-ionic-keyboard": "2.2.0-moodle.4",
     "@red-mobile/nodejs-mobile-cordova": "github:tobias-klein/nodejs-mobile-cordova#0c5b3ee78",
     "cordova-android": "^14.0.1",
     "cordova-ios": "^7.1.0",
