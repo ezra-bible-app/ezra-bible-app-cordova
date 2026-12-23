@@ -11,7 +11,7 @@ function fixture(t) {
     const platformRoot = path.join(root, 'platforms', 'ios');
     fs.mkdirSync(path.join(platformRoot, 'cordova'), { recursive: true });
     fs.writeFileSync(path.join(platformRoot, 'cordova', 'Api.js'),
-        `module.exports = require(${JSON.stringify(require.resolve('cordova-ios'))});`);
+        `module.exports = class { constructor() { this.locations = { xcodeCordovaProj: ${JSON.stringify(path.join(platformRoot, 'Test App'))} }; } };`);
     fs.mkdirSync(path.join(platformRoot, 'Test App.xcodeproj'));
     const sourcePath = path.join(platformRoot, 'Test App', 'Plugins', '@moodlehq', 'cordova-plugin-ionic-keyboard', 'CDVIonicKeyboard.m');
     fs.mkdirSync(path.dirname(sourcePath), { recursive: true });

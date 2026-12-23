@@ -11,8 +11,10 @@ function fixture(t, target) {
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
     const projectPath = path.join(root, 'platforms', 'ios', 'CordovaLib', 'CordovaLib.xcodeproj', 'project.pbxproj');
     fs.mkdirSync(path.dirname(projectPath), { recursive: true });
-    const template = path.join(path.dirname(require.resolve('cordova-ios/package.json')), 'CordovaLib', 'CordovaLib.xcodeproj', 'project.pbxproj');
-    fs.copyFileSync(template, projectPath);
+    fs.writeFileSync(projectPath, fs.readFileSync(
+        path.join(path.dirname(require.resolve('cordova-ios/package.json')), 'CordovaLib', 'CordovaLib.xcodeproj', 'project.pbxproj'),
+        'utf8'
+    ).replaceAll('IPHONEOS_DEPLOYMENT_TARGET = 13.0;', 'IPHONEOS_DEPLOYMENT_TARGET = 11.0;'));
     fs.writeFileSync(path.join(root, 'config.xml'), `<?xml version="1.0"?>
 <widget xmlns="http://www.w3.org/ns/widgets">
     <platform name="ios"><preference name="deployment-target" value="${target}" /></platform>
@@ -34,14 +36,24 @@ function targets(projectPath) {
         .map(([, config]) => config.buildSettings.IPHONEOS_DEPLOYMENT_TARGET);
 }
 
-test('updates each CordovaLib configuration and is idempotent', (t) => {
+test('updates each legacy CordovaLib configuration and is idempotent', (t) => {
     const { projectPath, context } = fixture(t, '15.0');
     assert.ok(targets(projectPath).every(target => target === '11.0'));
     updateDeploymentTarget(context);
-    assert.deepEqual(targets(projectPath), ['15.0', '15.0', '15.0', '15.0']);
+    assert.deepEqual(targets(projectPath), ['15.0', '15.0']);
     const updated = fs.readFileSync(projectPath, 'utf8');
     updateDeploymentTarget(context);
     assert.equal(fs.readFileSync(projectPath, 'utf8'), updated);
+});
+
+test('leaves the Cordova 8 Swift package unchanged', (t) => {
+    const { projectPath, context } = fixture(t, '15.0');
+    const packagePath = path.join(context.opts.projectRoot, 'platforms', 'ios', 'packages', 'cordova-ios', 'Package.swift');
+    fs.mkdirSync(path.dirname(packagePath), { recursive: true });
+    fs.writeFileSync(packagePath, 'Swift package');
+    const original = fs.readFileSync(projectPath, 'utf8');
+    updateDeploymentTarget(context);
+    assert.equal(fs.readFileSync(projectPath, 'utf8'), original);
 });
 
 test('uses the configured target and rejects invalid values without changing the project', (t) => {

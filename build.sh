@@ -72,6 +72,7 @@ find www -type d -name '*.bin*' -prune -exec rm -rf {} +
 
 git clone https://github.com/karlkleinpaste/biblesync.git www/nodejs-project/node_modules/node-sword-interface/biblesync
 git -C www/nodejs-project/node_modules/node-sword-interface/biblesync checkout 2.1.0
+rm -rf www/nodejs-project/node_modules/node-sword-interface/biblesync/.git
 
 echo ""
 
@@ -83,7 +84,7 @@ if [ "$CLEAN" = true ]; then
   npm install cordova@13.0.0
   
   if [ "$PLATFORM" = "ios" ]; then
-    cordova platform add ios@7.1.0 || exit 1
+    cordova platform add ios@8.2.0 || exit 1
 
     # cordova-plugin-deeplinks bundles plist@5 which is ESM-only and breaks its
     # afterPrepareHook on Node >= 18, aborting the after_prepare hook chain

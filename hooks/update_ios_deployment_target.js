@@ -15,7 +15,11 @@ module.exports = function (context) {
         throw new Error('A valid iOS deployment-target preference is required');
     }
 
-    const projectPath = path.join(root, 'platforms', 'ios', 'CordovaLib', 'CordovaLib.xcodeproj', 'project.pbxproj');
+    const platformRoot = path.join(root, 'platforms', 'ios');
+    if (fs.existsSync(path.join(platformRoot, 'packages', 'cordova-ios', 'Package.swift'))) {
+        return;
+    }
+    const projectPath = path.join(platformRoot, 'CordovaLib', 'CordovaLib.xcodeproj', 'project.pbxproj');
     const project = xcode.project(projectPath);
     project.parseSync();
 
