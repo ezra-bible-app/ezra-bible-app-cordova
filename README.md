@@ -67,6 +67,8 @@ Another hook adapts the pinned Moodle keyboard plugin's settings header for
 Cordova iOS 7 while retaining its keyboard-resizing fixes.
 Cordova iOS 8 preparation applies version-checked compatibility fixes for
 deeplinks 1.1.1, including scene-based universal links and its `plist` dependency.
+It also adjusts the status bar plugin's portrait iPhone bottom inset so normal
+and fullscreen modes retain consistent spacing.
 The deeplinks plugin regenerates `ul_web_hooks/ios` during preparation, so
 preserve any local changes there first.
 

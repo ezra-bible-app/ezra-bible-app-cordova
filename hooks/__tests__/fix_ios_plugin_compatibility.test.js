@@ -13,6 +13,7 @@ function fixture(t) {
     const app = path.join(platform, 'App');
     const nodePlugin = path.join(app, 'Plugins', '@tobias-klein', 'nodejs-mobile-cordova');
     const deepPlugin = path.join(app, 'Plugins', 'cordova-plugin-deeplinks');
+    const statusBarPlugin = path.join(app, 'Plugins', 'cordova-plugin-statusbar');
     const nodePluginHooks = path.join(root, 'plugins', '@tobias-klein', 'nodejs-mobile-cordova',
         'install', 'hooks', 'ios');
     const pluginHooks = path.join(root, 'plugins', 'cordova-plugin-deeplinks', 'hooks');
@@ -23,6 +24,7 @@ function fixture(t) {
         `module.exports = class { constructor() { this.locations = ${JSON.stringify({ xcodeCordovaProj: app })}; } };`);
     fs.mkdirSync(nodePlugin, { recursive: true });
     fs.mkdirSync(deepPlugin, { recursive: true });
+    fs.mkdirSync(statusBarPlugin, { recursive: true });
     fs.mkdirSync(nodePluginHooks, { recursive: true });
     fs.writeFileSync(path.join(nodePluginHooks, 'after-plugin-install.js'),
         'export GYP_DEFINES="OS=ios"\nexport npm_config_nodedir="$TEMP_BUILD_DIR/headers"\n');
@@ -32,6 +34,11 @@ function fixture(t) {
         path.join(root, 'plugins', 'cordova-plugin-deeplinks', 'package.json'));
     fs.writeFileSync(path.join(nodePlugin, 'NodeJSRunner.hh'), 'upstream source');
     fs.copyFileSync(path.join(dependencies, 'cordova-plugin-deeplinks', 'src', 'ios', 'CULPlugin.m'), path.join(deepPlugin, 'CULPlugin.m'));
+    fs.mkdirSync(path.join(root, 'plugins', 'cordova-plugin-statusbar'), { recursive: true });
+    fs.copyFileSync(path.join(dependencies, 'cordova-plugin-statusbar', 'package.json'),
+        path.join(root, 'plugins', 'cordova-plugin-statusbar', 'package.json'));
+    fs.copyFileSync(path.join(dependencies, 'cordova-plugin-statusbar', 'src', 'ios', 'CDVStatusBar.m'),
+        path.join(statusBarPlugin, 'CDVStatusBar.m'));
     for (const file of ['iosBeforePrepareHook.js', 'lib/ios/xcodePreferences.js', 'lib/ios/projectEntitlements.js']) {
         fs.copyFileSync(path.join(dependencies, 'cordova-plugin-deeplinks', 'hooks', file), path.join(pluginHooks, file));
     }
@@ -40,6 +47,7 @@ function fixture(t) {
         nodePlugin,
         nodePluginHooks,
         deepPlugin,
+        statusBarPlugin,
         pluginHooks,
         context: { opts: { projectRoot: root, cordova: { platforms: ['ios'] } } },
     };
@@ -59,6 +67,18 @@ test('patches iOS plugin hooks and is idempotent', (t) => {
     fixPluginHooks(context);
     assert.equal(fs.readFileSync(path.join(nodePluginHooks, 'after-plugin-install.js'), 'utf8'), nodeMobileHook);
     assert.equal(fs.readFileSync(path.join(pluginHooks, 'lib/ios/xcodePreferences.js'), 'utf8'), preferences);
+});
+
+test('patches generated status bar source idempotently and rejects incompatible sources', (t) => {
+    const { statusBarPlugin, context } = fixture(t);
+    const statusBarFile = path.join(statusBarPlugin, 'CDVStatusBar.m');
+    fixGeneratedPlugins(context);
+    const statusBar = fs.readFileSync(statusBarFile, 'utf8');
+    assert.match(statusBar, /additionalInsets\.bottom = portraitPhone \? -bottomInset : 0/);
+    fixGeneratedPlugins(context);
+    assert.equal(fs.readFileSync(statusBarFile, 'utf8'), statusBar);
+    fs.writeFileSync(statusBarFile, 'unexpected source');
+    assert.throws(() => fixGeneratedPlugins(context), /Unexpected plugin source/);
 });
 
 test('patches generated scene link sources without modifying NodeMobile', (t) => {

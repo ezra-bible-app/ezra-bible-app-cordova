@@ -23,4 +23,20 @@ module.exports = function (context) {
             '- (BOOL)handleUserActivity:(NSUserActivity *)userActivity {',
             '- (void)onContinueUserActivity:(NSNotification *)notification {\n    NSUserActivity *activity = notification.object;\n    if ([activity isKindOfClass:[NSUserActivity class]] &&\n        [activity.activityType isEqualToString:NSUserActivityTypeBrowsingWeb] && activity.webpageURL != nil) {\n        [self handleUserActivity:activity];\n    }\n}\n\n- (BOOL)handleUserActivity:(NSUserActivity *)userActivity {');
     }
+
+    const statusBar = path.join(plugins, 'cordova-plugin-statusbar', 'CDVStatusBar.m');
+    if (fs.existsSync(statusBar)) {
+        checkPluginVersion(path.join(context.opts.projectRoot, 'plugins', 'cordova-plugin-statusbar'), '4.0.0');
+        replaceOnce(statusBar,
+            '    self.viewController.view.frame = bounds;',
+            `    // Keep portrait phone spacing consistent when the status bar changes.
+    UIEdgeInsets additionalInsets = self.viewController.additionalSafeAreaInsets;
+    CGFloat bottomInset = self.viewController.view.safeAreaInsets.bottom - additionalInsets.bottom;
+    BOOL portraitPhone = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPhone
+        && bounds.size.width <= 600 && bounds.size.width <= bounds.size.height * 1.3;
+    additionalInsets.bottom = portraitPhone ? -bottomInset : 0;
+    self.viewController.additionalSafeAreaInsets = additionalInsets;
+
+    self.viewController.view.frame = bounds;`);
+    }
 };
