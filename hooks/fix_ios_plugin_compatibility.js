@@ -9,6 +9,13 @@ module.exports = function (context) {
     const root = context.opts.projectRoot;
     const platformRoot = path.join(root, 'platforms', 'ios');
     if (!fs.existsSync(path.join(platformRoot, 'packages', 'cordova-ios', 'Package.swift'))) return;
+    const nodeMobileHook = path.join(root, 'plugins', '@tobias-klein', 'nodejs-mobile-cordova',
+        'install', 'hooks', 'ios', 'after-plugin-install.js');
+    if (fs.existsSync(nodeMobileHook)) {
+        replaceOnce(nodeMobileHook,
+            'export GYP_DEFINES="OS=ios"',
+            'export GYP_DEFINES="OS=ios iossim=false"');
+    }
     const pluginRoot = path.join(root, 'plugins', 'cordova-plugin-deeplinks');
     if (!fs.existsSync(pluginRoot)) return;
     checkPluginVersion(pluginRoot, '1.1.1');
