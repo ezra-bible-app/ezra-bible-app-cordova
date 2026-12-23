@@ -38,7 +38,7 @@
       "cordova-plugin-statusbar": {},
       "cordova-plugin-fonts": {},
       "cordova-plugin-device": {},
-      "@red-mobile/nodejs-mobile-cordova": {},
+      "@tobias-klein/nodejs-mobile-cordova": {},
       "cordova-plugin-customurlscheme": {
         "URL_SCHEME": "ezrabible",
         "ANDROID_SCHEME": " ",
@@ -56,7 +56,7 @@
   },
   "devDependencies": {
     "@moodlehq/cordova-plugin-ionic-keyboard": "2.2.0-moodle.4",
-    "@red-mobile/nodejs-mobile-cordova": "github:tobias-klein/nodejs-mobile-cordova#0c5b3ee78",
+    "@tobias-klein/nodejs-mobile-cordova": "github:tobias-klein/nodejs-mobile-cordova#1b690e6733",
     "cordova-android": "^14.0.1",
     "cordova-ios": "^8.2.0",
     "cordova-plugin-network-information": "github:apache/cordova-plugin-network-information#78de889",

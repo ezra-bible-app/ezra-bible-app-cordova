@@ -11,34 +11,26 @@ function fixture(t) {
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
     const platform = path.join(root, 'platforms', 'ios');
     const app = path.join(platform, 'App');
-    const project = path.join(platform, 'App.xcodeproj', 'project.pbxproj');
-    const nodePlugin = path.join(app, 'Plugins', '@red-mobile', 'nodejs-mobile-cordova');
+    const nodePlugin = path.join(app, 'Plugins', '@tobias-klein', 'nodejs-mobile-cordova');
     const deepPlugin = path.join(app, 'Plugins', 'cordova-plugin-deeplinks');
     const pluginHooks = path.join(root, 'plugins', 'cordova-plugin-deeplinks', 'hooks');
-    const nodePluginRoot = path.join(root, 'plugins', '@red-mobile', 'nodejs-mobile-cordova');
     fs.mkdirSync(path.join(platform, 'packages', 'cordova-ios'), { recursive: true });
     fs.writeFileSync(path.join(platform, 'packages', 'cordova-ios', 'Package.swift'), '');
     fs.mkdirSync(path.join(platform, 'cordova'), { recursive: true });
     fs.writeFileSync(path.join(platform, 'cordova', 'Api.js'),
-        `module.exports = class { constructor() { this.locations = ${JSON.stringify({ xcodeCordovaProj: app, pbxproj: project })}; } };`);
-    fs.mkdirSync(path.dirname(project), { recursive: true });
-    fs.writeFileSync(project, '$(SRCROOT)/$(PRODUCT_NAME)/Plugins/@red-mobile/nodejs-mobile-cordova/include/node/');
+        `module.exports = class { constructor() { this.locations = ${JSON.stringify({ xcodeCordovaProj: app })}; } };`);
     fs.mkdirSync(nodePlugin, { recursive: true });
     fs.mkdirSync(deepPlugin, { recursive: true });
     fs.mkdirSync(path.join(pluginHooks, 'lib', 'ios'), { recursive: true });
-    fs.mkdirSync(nodePluginRoot, { recursive: true });
-    fs.writeFileSync(path.join(nodePluginRoot, 'package.json'), '{"version":"3.4.1"}');
     const dependencies = path.join(__dirname, '..', '..', 'node_modules');
     fs.copyFileSync(path.join(dependencies, 'cordova-plugin-deeplinks', 'package.json'),
         path.join(root, 'plugins', 'cordova-plugin-deeplinks', 'package.json'));
-    for (const file of ['NodeJSRunner.hh', 'NodeJSRunner.mm']) {
-        fs.copyFileSync(path.join(dependencies, '@red-mobile', 'nodejs-mobile-cordova', 'src', 'ios', file), path.join(nodePlugin, file));
-    }
+    fs.writeFileSync(path.join(nodePlugin, 'NodeJSRunner.hh'), 'upstream source');
     fs.copyFileSync(path.join(dependencies, 'cordova-plugin-deeplinks', 'src', 'ios', 'CULPlugin.m'), path.join(deepPlugin, 'CULPlugin.m'));
     for (const file of ['iosBeforePrepareHook.js', 'lib/ios/xcodePreferences.js', 'lib/ios/projectEntitlements.js']) {
         fs.copyFileSync(path.join(dependencies, 'cordova-plugin-deeplinks', 'hooks', file), path.join(pluginHooks, file));
     }
-    return { root, project, nodePlugin, deepPlugin, pluginHooks, context: { opts: { projectRoot: root, cordova: { platforms: ['ios'] } } } };
+    return { root, nodePlugin, deepPlugin, pluginHooks, context: { opts: { projectRoot: root, cordova: { platforms: ['ios'] } } } };
 }
 
 test('patches deeplinks build hooks for Cordova 8 and is idempotent', (t) => {
@@ -54,11 +46,10 @@ test('patches deeplinks build hooks for Cordova 8 and is idempotent', (t) => {
     assert.equal(fs.readFileSync(path.join(pluginHooks, 'lib/ios/xcodePreferences.js'), 'utf8'), preferences);
 });
 
-test('patches generated NodeMobile and scene link sources and is idempotent', (t) => {
-    const { project, nodePlugin, deepPlugin, context } = fixture(t);
+test('patches generated scene link sources without modifying NodeMobile', (t) => {
+    const { nodePlugin, deepPlugin, context } = fixture(t);
     fixGeneratedPlugins(context);
-    assert.match(fs.readFileSync(project, 'utf8'), /\$\(SRCROOT\)\/App\/Plugins/);
-    assert.match(fs.readFileSync(path.join(nodePlugin, 'NodeJSRunner.hh'), 'utf8'), /#import <Foundation\/Foundation\.h>/);
+    assert.equal(fs.readFileSync(path.join(nodePlugin, 'NodeJSRunner.hh'), 'utf8'), 'upstream source');
     const deepLinks = fs.readFileSync(path.join(deepPlugin, 'CULPlugin.m'), 'utf8');
     assert.match(deepLinks, /CDVPluginContinueUserActivityNotification/);
     assert.match(deepLinks, /\[self handleUserActivity:activity\]/);

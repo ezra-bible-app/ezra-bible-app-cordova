@@ -10,20 +10,6 @@ module.exports = function (context) {
     const PlatformApi = require(path.join(platformRoot, 'cordova', 'Api'));
     const platform = new PlatformApi('ios', platformRoot);
     const plugins = path.join(platform.locations.xcodeCordovaProj, 'Plugins');
-    const nodeMobile = path.join(plugins, '@red-mobile', 'nodejs-mobile-cordova');
-    if (fs.existsSync(nodeMobile)) {
-        checkPluginVersion(path.join(context.opts.projectRoot, 'plugins', '@red-mobile', 'nodejs-mobile-cordova'), '3.4.1');
-        replaceOnce(path.join(nodeMobile, 'NodeJSRunner.hh'),
-            '@interface NodeJSRunner : NSObject',
-            '#import <Foundation/Foundation.h>\n\n@interface NodeJSRunner : NSObject');
-        replaceOnce(path.join(nodeMobile, 'NodeJSRunner.mm'),
-            '#import "NodeJSRunner.hh"',
-            '#include <stdlib.h>\n#include <string.h>\n#import "NodeJSRunner.hh"');
-        replaceOnce(platform.locations.pbxproj,
-            '$(SRCROOT)/$(PRODUCT_NAME)/Plugins/@red-mobile/nodejs-mobile-cordova/include/node/',
-            `$(SRCROOT)/${path.basename(platform.locations.xcodeCordovaProj)}/Plugins/@red-mobile/nodejs-mobile-cordova/include/node/`);
-    }
-
     const deepLinks = path.join(plugins, 'cordova-plugin-deeplinks', 'CULPlugin.m');
     if (fs.existsSync(deepLinks)) {
         checkPluginVersion(path.join(context.opts.projectRoot, 'plugins', 'cordova-plugin-deeplinks'), '1.1.1');

@@ -65,10 +65,8 @@ to the generated app and plugin packages; for older Cordova iOS versions an
 `after_prepare` hook also updates the generated CordovaLib project.
 Another hook adapts the pinned Moodle keyboard plugin's settings header for
 Cordova iOS 7 while retaining its keyboard-resizing fixes.
-The iOS plugin-install hook also extracts ZIP-wrapped NodeMobile framework
-archives before the plugin's installer runs. Cordova iOS 8 preparation applies
-version-checked compatibility fixes for NodeMobile 3.4.1 and deeplinks 1.1.1,
-including scene-based universal links and the deeplinks `plist` dependency.
+Cordova iOS 8 preparation applies version-checked compatibility fixes for
+deeplinks 1.1.1, including scene-based universal links and its `plist` dependency.
 The deeplinks plugin regenerates `ul_web_hooks/ios` during preparation, so
 preserve any local changes there first.
 

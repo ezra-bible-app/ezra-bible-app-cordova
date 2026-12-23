@@ -58,7 +58,6 @@
         <preference name="android-compileSdkVersion" value="36" />
     </platform>
     <platform name="ios">
-        <hook src="hooks/extract_ios_nodemobile.js" type="before_plugin_install" />
         <hook src="hooks/fix_ios_plugin_compatibility.js" type="before_plugin_install" />
         <hook src="hooks/fix_ios_plugin_compatibility.js" type="before_prepare" />
         <hook src="hooks/deploy_app_sources.js" type="before_prepare" />
