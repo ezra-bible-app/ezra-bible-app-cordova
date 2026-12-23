@@ -64,7 +64,7 @@
         <hook src="hooks/update_ios_deployment_target.js" type="after_prepare" />
         <hook src="hooks/fix_ios_keyboard_header.js" type="after_prepare" />
         <hook src="hooks/fix_ios_generated_plugins.js" type="after_prepare" />
-        <hook src="hooks/enable_ios_multicast.js" type="after_prepare" />
+        <!--<hook src="hooks/enable_ios_multicast.js" type="after_prepare" />-->
         <preference name="deployment-target" value="15.0" />
         <preference name="resizeOnFullScreen" value="true" />
         <preference name="StatusBarStyle" value="lightcontent" />
