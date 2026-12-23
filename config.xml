@@ -58,9 +58,13 @@
         <preference name="android-compileSdkVersion" value="36" />
     </platform>
     <platform name="ios">
+        <hook src="hooks/extract_ios_nodemobile.js" type="before_plugin_install" />
+        <hook src="hooks/fix_ios_plugin_compatibility.js" type="before_plugin_install" />
+        <hook src="hooks/fix_ios_plugin_compatibility.js" type="before_prepare" />
         <hook src="hooks/deploy_app_sources.js" type="before_prepare" />
         <hook src="hooks/update_ios_deployment_target.js" type="after_prepare" />
         <hook src="hooks/fix_ios_keyboard_header.js" type="after_prepare" />
+        <hook src="hooks/fix_ios_generated_plugins.js" type="after_prepare" />
         <preference name="deployment-target" value="15.0" />
         <preference name="resizeOnFullScreen" value="true" />
         <preference name="StatusBarStyle" value="lightcontent" />
