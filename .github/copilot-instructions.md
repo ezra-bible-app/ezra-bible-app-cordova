@@ -63,3 +63,23 @@ Apply this guidance when building or debugging the Cordova iOS app on macOS.
   Observe visibility and scrolling without submitting it. Simulator startup
   can take time; wait for initialization before concluding that a prompt or
   error is absent.
+
+## Android device debugging
+
+- An authorized physical Android phone may be available via `adb`; check
+  `adb devices -l` before relying on it. Do not record device identifiers,
+  private app data, account information, or other sensitive details in the
+  repository.
+- A debuggable Cordova build can expose its WebView through Chrome DevTools
+  (`webview_devtools_remote_<pid>` via `adb forward`); use `adb logcat` for
+  native and Node.js logs. Confirm the target and installed package before
+  testing, and remove any forwarding created for the session afterward.
+- Preserve the user's app data and installed APK during experiments. Before
+  replacing an APK or running state-changing tests, ensure a verified backup
+  and restoration plan; do not clear data or uninstall the app. Restore and
+  verify the original APK and app state after temporary experiments.
+- For frontend-only experiments, prefer a matched debug APK with only the
+  required bundled assets changed over a full rebuild. Check signing-key
+  compatibility before installation, and retain no experimental build changes
+  unless requested. Avoid `build.sh` without reviewing its destructive cleanup,
+  dependency modifications, and network operations.
