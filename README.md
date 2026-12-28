@@ -79,3 +79,31 @@ Connect the Android device with a USB cable and make sure it is listed when invo
 To deploy the app, run the following Cordova command:
 
 `cordova run`
+
+### Fast Android debug build and deployment
+
+After a successful full Android build, a frontend-only iteration can reuse the
+existing prepared Android project, installed dependencies and native build:
+
+```sh
+./build.sh -p android --fast
+./build.sh -p android --fast --deploy
+./build.sh -p android --fast --deploy --serial DEVICE_SERIAL
+```
+
+`--fast` rebuilds the Browserify bundle, copies it and the main app's root
+`index.html` into the existing Cordova and Android assets, and runs incremental
+Gradle `:app:assembleDebug`. The resulting APK is
+`platforms/android/app/build/outputs/apk/debug/app-debug.apk`. `--deploy`
+installs it with `adb install -r`, retaining app data; it does not launch the
+app. With multiple attached devices, use `--serial` with a serial from
+`adb devices`. USB debugging and an authorized device are required.
+
+This shortcut **only updates the bundle and root HTML**. It skips Cordova
+prepare, hooks, template compilation, other web assets, dependency installation,
+plugin setup and native project regeneration. Run the normal full build if any
+of those inputs, Android configuration, dependencies, plugins, or native code
+have changed, or if the prepared project is missing. `--fast` is Android
+debug-only and cannot be combined with `--clean` or release mode. Deploying
+over an incompatible or differently signed installation will fail; the script
+does not uninstall the existing app or clear its data.

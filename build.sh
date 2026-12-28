@@ -8,12 +8,16 @@ usage() {
   echo "  ./build.sh -p ios -m release       # release build for ios"
   echo "  ./build.sh -c -p android           # clean and build android"
   echo "  ./build.sh -c -p ios               # clean and setup ios"
-  exit 0
+  echo "  ./build.sh -p android --fast       # incremental frontend-only debug APK"
+  echo "  ./build.sh -p android --fast --deploy [--serial DEVICE_SERIAL]"
 }
 
 MODE=debug
 CLEAN=false
 PLATFORM=""
+FAST=false
+DEPLOY=false
+SERIAL=""
 
 # Parse arguments
 while [ "$#" -gt 0 ]; do
@@ -23,15 +27,32 @@ while [ "$#" -gt 0 ]; do
       shift
       ;;
     -m|--mode)
+      [ "$#" -ge 2 ] && [[ "$2" != -* ]] || { echo "Missing value for $1" >&2; exit 1; }
       MODE="$2"
       shift 2
       ;;
     -p|--platform)
+      [ "$#" -ge 2 ] && [[ "$2" != -* ]] || { echo "Missing value for $1" >&2; exit 1; }
       PLATFORM="$2"
+      shift 2
+      ;;
+    --fast)
+      FAST=true
+      shift
+      ;;
+    --deploy)
+      DEPLOY=true
+      shift
+      ;;
+    --serial)
+      [ "$#" -ge 2 ] && [[ "$2" != -* ]] || { echo "Missing value for $1" >&2; exit 1; }
+      SERIAL="$2"
+      [ -n "$SERIAL" ] || { echo "Device serial must not be empty" >&2; exit 1; }
       shift 2
       ;;
     -h|--help)
       usage
+      exit 0
       ;;
     *)
       echo "Unknown parameter: $1"
@@ -41,7 +62,70 @@ while [ "$#" -gt 0 ]; do
 done
 
 if [ -z "$PLATFORM" ]; then
-  usage
+  usage >&2
+  exit 1
+fi
+
+if [ "$FAST" = true ]; then
+  if [ "$PLATFORM" != android ] || [ "$MODE" != debug ] || [ "$CLEAN" = true ]; then
+    echo "--fast requires an Android debug build without --clean." >&2
+    exit 1
+  fi
+  if [ -n "$SERIAL" ] && [ "$DEPLOY" != true ]; then
+    echo "--serial requires --deploy." >&2
+    exit 1
+  fi
+
+  (
+    set -e
+    cd "$(dirname "$0")"
+    assets="platforms/android/app/src/main/assets/www"
+    apk="platforms/android/app/build/outputs/apk/debug/app-debug.apk"
+    for path in ezra-bible-app/index.html ezra-bible-app/node_modules/.bin/browserify \
+      platforms/android/gradlew "$assets/dist" www/dist; do
+      if [ ! -e "$path" ]; then
+        echo "Fast build prerequisite missing: $path. Run a full Android build first." >&2
+        exit 1
+      fi
+    done
+    if [ "$DEPLOY" = true ]; then
+      if ! command -v adb >/dev/null 2>&1; then
+        echo "adb is required for --deploy." >&2
+        exit 1
+      fi
+      if [ -n "$SERIAL" ]; then
+        adb -s "$SERIAL" get-state >/dev/null
+      else
+        adb get-state >/dev/null
+      fi
+    fi
+
+    echo "Fast build: updating bundled frontend JavaScript and root index.html only."
+    echo "Run a full build for other web assets, templates, dependencies, plugins, or native changes."
+    npm --prefix ezra-bible-app run bundle
+    cp ezra-bible-app/dist/ezra_init.js www/dist/ezra_init.js
+    cp ezra-bible-app/dist/ezra_init.js "$assets/dist/ezra_init.js"
+    cp ezra-bible-app/index.html www/index.html
+    cp ezra-bible-app/index.html "$assets/index.html"
+    (cd platforms/android && ./gradlew :app:assembleDebug)
+    if [ ! -f "$apk" ]; then
+      echo "Debug APK was not created: $apk" >&2
+      exit 1
+    fi
+    echo "Debug APK: $apk"
+    if [ "$DEPLOY" = true ]; then
+      if [ -n "$SERIAL" ]; then
+        adb -s "$SERIAL" install -r "$apk"
+      else
+        adb install -r "$apk"
+      fi
+    fi
+  )
+  exit $?
+fi
+
+if [ "$DEPLOY" = true ] || [ -n "$SERIAL" ]; then
+  echo "--deploy and --serial are only supported with --fast." >&2
   exit 1
 fi
 
