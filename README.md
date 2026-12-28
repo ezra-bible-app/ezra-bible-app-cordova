@@ -59,6 +59,17 @@ Follow the [instructions in the Cordova install guide](https://cordova.apache.or
 
  2) Run the script `build.sh`
 
+Android builds retain the Node runtime entry points and licenses while removing
+unused Dropbox 10.34.0 distributions after `clean-modules` when using
+`build.sh`. If Dropbox is upgraded, the build stops until the pruning list is
+reviewed for the new package. Direct Cordova builds and the fast frontend-only
+path do not perform this pruning; use the full `build.sh -p android` first.
+The Android Gradle build also omits native `obj.target` intermediates from the
+packaged assets; the binaries used at runtime remain in place. These
+Android-specific changes are not applied by the full iOS build. Because both
+platforms share `www/nodejs-project`, run the full iOS build to reinstall its
+dependencies after an Android build instead of reusing that pruned tree.
+
 For iOS, run `cordova prepare ios` before building directly in Xcode, including
 after regenerating the iOS platform. The configured deployment target is applied
 to the generated app and plugin packages; for older Cordova iOS versions an
@@ -107,3 +118,27 @@ have changed, or if the prepared project is missing. `--fast` is Android
 debug-only and cannot be combined with `--clean` or release mode. Deploying
 over an incompatible or differently signed installation will fail; the script
 does not uninstall the existing app or clear its data.
+
+To inspect Android Node extraction on an update or first launch, capture
+`adb logcat -v threadtime -s NODEJS-CORDOVA:D`. The timestamps on “Copying
+node project assets using the files list”, “Copying assets using file list”
+and “Node assets copied” separate the project and native-asset portions of the
+copy. Other work before the first message is not included. An ordinary cold
+launch without an APK update or plugin reset does not repeat this copy.
+
+On a moto g41 (Android 12, arm64), one debug update launch before and one after
+pruning gave project-copy durations of 3,431 and 3,355 ms and native-copy
+durations of 974 and 555 ms, respectively. The APK's Node dependency assets
+were 3,771,854 uncompressed bytes smaller (23 files), and three arm64 native
+intermediate binaries totaling 18,976,000 bytes were omitted. The plugin
+already excludes `.gz` files such as SQLite's source archive from the APK;
+the archive is still needed for native compilation. These single samples are
+not a reliable performance comparison, and the log intervals do not include
+all extraction-related work. An upgrade was smoke-tested on arm64 with SWORD
+and SQLite reads. An isolated fresh installation and upgrades using both
+arm64 and 32-bit ARM were smoke-tested on the same device, without clearing the
+existing app's data; these tests checked startup and SWORD/SQLite reads. A
+synthetic pending database migration was also applied successfully in the
+isolated Android installation. Desktop migration and Dropbox tests passed, with
+Dropbox requests mocked. An actual older user database, live Dropbox
+synchronization and iOS were not tested.

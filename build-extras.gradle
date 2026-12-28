@@ -13,5 +13,12 @@ android {
         ndk {
             abiFilters "armeabi-v7a", "arm64-v8a"
         }
+
+        // node-gyp's obj.target copies are build intermediates, not loadable entry points.
+        tasks.matching { it.name.startsWith("CopyBuiltNpmAssets") }.configureEach {
+            exclude "node_modules/node-bible-sync/build/Release/obj.target/**"
+            exclude "node_modules/node-sword-interface/build/Release/obj.target/**"
+            exclude "node_modules/sqlite3/build/Release/obj.target/**"
+        }
     }
 }

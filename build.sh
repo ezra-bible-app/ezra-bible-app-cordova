@@ -150,6 +150,10 @@ npm --prefix www/nodejs-project install --ignore-scripts
 (cd www/nodejs-project && npx patch-package)
 ./ezra-bible-app/node_modules/.bin/clean-modules clean -y ./www/nodejs-project/node_modules/
 
+if [ "$PLATFORM" = "android" ]; then
+  node scripts/prune-android-node-assets.js www/nodejs-project/node_modules || exit 1
+fi
+
 # Remove all directories under www whose path contains '.bin'
 # For some reason those directories cause Cordova build issues
 find www -type d -name '*.bin*' -prune -exec rm -rf {} +
