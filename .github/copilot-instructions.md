@@ -141,6 +141,10 @@ on macOS.
   after each installation (Node assets are extracted on the first one),
   alternate the variant order and report medians with ranges. Run long
   measurements in the background and write each result to a file.
+- Report progress between runs without waiting to be asked: state the estimated
+  duration when starting, then after each round report the completed runs,
+  failures, interim medians and the remaining time. Split the measurement into
+  several rounds to make this possible.
 
 ### Cleanup
 
