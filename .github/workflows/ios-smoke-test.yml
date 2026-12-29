@@ -143,7 +143,7 @@ jobs:
             -derivedDataPath "$derived_data" \
             -resultBundlePath "smoke-test-output/ios-ui-tests-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.xcresult" \
             -parallel-testing-enabled NO \
-            -only-testing:EzraSmokeUITests/EzraSmokeUITests/testCordovaWebViewLaunches
+            -only-testing:EzraSmokeUITests/EzraSmokeUITests
 
       - name: Capture simulator screenshot
         if: always()

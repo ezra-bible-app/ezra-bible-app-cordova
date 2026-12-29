@@ -1,18 +1,103 @@
 import XCTest
 
 final class EzraSmokeUITests: XCTestCase {
+    private let app = XCUIApplication()
+
+    override func tearDownWithError() throws {
+        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        screenshot.name = "Ezra app screen"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+
+        let hierarchy = XCTAttachment(string: app.debugDescription)
+        hierarchy.name = "Ezra accessibility hierarchy"
+        hierarchy.lifetime = .keepAlways
+        add(hierarchy)
+        try super.tearDownWithError()
+    }
+
     func testCordovaWebViewLaunches() {
-        let app = XCUIApplication()
         app.launch()
 
         XCTAssertEqual(app.state, .runningForeground)
 
         let webView = app.webViews.firstMatch
         XCTAssertTrue(webView.waitForExistence(timeout: 45), "Cordova WKWebView did not appear")
+    }
 
-        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        screenshot.name = "Ezra app after launch"
-        screenshot.lifetime = .keepAlways
-        add(screenshot)
+    func testFirstLaunchReachesPrivacyOptions() {
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+
+        let webView = app.webViews.firstMatch
+        XCTAssertTrue(webView.waitForExistence(timeout: 45), "Cordova WKWebView did not appear")
+
+        let privacyTitle = webView.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS[c] %@", "Confirm data privacy options")
+        ).firstMatch
+        guard privacyTitle.waitForExistence(timeout: 300) else {
+            XCTFail("First-run privacy options did not appear after startup")
+            return
+        }
+        XCTAssertEqual(app.state, .runningForeground, "App left the foreground during startup")
+
+        let crashReports = webView.checkBoxes["Send error reports"].firstMatch
+        guard crashReports.waitForExistence(timeout: 15) else {
+            XCTFail("Error reporting checkbox was not accessible")
+            return
+        }
+        for _ in 0..<4 where !crashReports.isHittable {
+            webView.swipeUp()
+        }
+        let initiallyChecked = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", "1"), object: crashReports
+        )
+        guard crashReports.isHittable, XCTWaiter.wait(for: [initiallyChecked], timeout: 15) == .completed else {
+            XCTFail("Expected the error reporting checkbox to be visible and enabled by default")
+            return
+        }
+        crashReports.tap()
+        let unchecked = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", "0"), object: crashReports
+        )
+        guard XCTWaiter.wait(for: [unchecked], timeout: 15) == .completed else {
+            XCTFail("Error reporting checkbox did not turn off")
+            return
+        }
+
+        let confirm = webView.buttons["OK"].firstMatch
+        for _ in 0..<4 where !confirm.isHittable {
+            webView.swipeUp()
+        }
+        guard confirm.waitForExistence(timeout: 15), confirm.isHittable else {
+            XCTFail("Privacy confirmation button was not accessible")
+            return
+        }
+        confirm.tap()
+
+        let addTranslations = webView.buttons["Add Bible translations"].firstMatch
+        guard addTranslations.waitForExistence(timeout: 120) else {
+            XCTFail("Module assistant did not appear after privacy confirmation")
+            return
+        }
+
+        app.terminate()
+        app.launch()
+        guard addTranslations.waitForExistence(timeout: 300) else {
+            XCTFail("Module assistant did not appear after relaunch")
+            return
+        }
+        XCTAssertFalse(privacyTitle.exists, "Privacy options unexpectedly appeared again after relaunch")
+        XCTAssertEqual(app.state, .runningForeground, "App left the foreground after relaunch")
+
+        guard addTranslations.isHittable else {
+            XCTFail("Add Bible translations button was not hittable")
+            return
+        }
+        addTranslations.tap()
+        let languagePrompt = webView.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS[c] %@", "Please choose at least one of the following languages")
+        ).firstMatch
+        XCTAssertTrue(languagePrompt.waitForExistence(timeout: 30), "Module language selection did not appear")
     }
 }
