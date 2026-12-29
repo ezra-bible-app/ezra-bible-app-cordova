@@ -126,8 +126,12 @@ on macOS.
 - Release builds are not debuggable: neither `run-as` nor DevTools work, and
   `console.log` output does not reach `logcat`. Prepare data with the debug
   build first.
+- The first launch shows a privacy options dialog. Disable error reporting
+  before confirming it, so that the test app does not send reports.
 - Verify with a screenshot that the app shows the expected content before
   relying on test results.
+- `./gradlew` does not run the Cordova hooks, so the bundles are not minified.
+  Run `hooks/minify_bundles.js` when the app should match a normal build.
 
 ### Startup measurements
 
@@ -145,6 +149,16 @@ on macOS.
   duration when starting, then after each round report the completed runs,
   failures, interim medians and the remaining time. Split the measurement into
   several rounds to make this possible.
+- Cold starts vary by about ±150 ms, which hides gains of a few tens of
+  milliseconds (e.g. removing 400 KB of minified data). Estimate the expected
+  effect first, e.g. by timing the affected code in the WebView through
+  DevTools, and ask whether a long measurement is worthwhile.
+- To see which code runs during startup, use `Profiler.startPreciseCoverage`
+  and `Page.reload` through DevTools with an unminified bundle.
+  `Debugger.enable` drops the connection due to the large inline source maps.
+  About half of the internal code in `ezra_init.js` runs at startup; the rest
+  is spread across modules which are loaded anyway, so splitting files is not
+  an easy gain.
 
 ### Cleanup
 
