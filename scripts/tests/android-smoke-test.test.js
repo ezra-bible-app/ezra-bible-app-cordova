@@ -1,7 +1,39 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const vm = require('node:vm');
-const { checkTagsAndNotes, showTagsAndNotes, dismissLauncherAnr } = require('../android-smoke-test.js');
+const { checkTagsAndNotes, showTagsAndNotes, dismissLauncherAnr, checkPrivacyAfterRelaunch, checkChapter } = require('../android-smoke-test.js');
+const { chapterFixture } = require('../../tests/smoke/scenarios.json');
+
+test('loads and verifies the chapter defined in the shared fixture', async () => {
+  const calls = [];
+  const context = {
+    app_controller: { text_controller: { loadBook: (...args) => calls.push(args) } },
+    document: { querySelectorAll: () => [{ getClientRects: () => [1], innerText: chapterFixture.verseText }] }
+  };
+  await checkChapter({
+    evaluate: async expression => vm.runInNewContext(expression, context),
+    waitFor: async (description, expression) => {
+      assert.equal(vm.runInNewContext(expression, context), true);
+      context.document.querySelectorAll = () => [{ getClientRects: () => [1], innerText: 'wrong verse' }];
+      assert.equal(vm.runInNewContext(expression, context), false);
+    }
+  });
+  assert.deepEqual(calls, [[chapterFixture.book, chapterFixture.book, chapterFixture.book, true, chapterFixture.chapter]]);
+});
+
+test('requires privacy settings to remain saved and the dialog to stay closed after relaunch', async () => {
+  const state = { confirmed: true, crashReports: false, privacyVisible: false };
+  const webView = { waitFor: async () => true, evaluate: async () => state };
+  await checkPrivacyAfterRelaunch(webView);
+  state.confirmed = false;
+  await assert.rejects(checkPrivacyAfterRelaunch(webView), /Privacy settings did not persist/);
+  state.confirmed = true;
+  state.privacyVisible = true;
+  await assert.rejects(checkPrivacyAfterRelaunch(webView), /Privacy settings did not persist/);
+  state.privacyVisible = false;
+  state.crashReports = true;
+  await assert.rejects(checkPrivacyAfterRelaunch(webView), /Privacy settings did not persist/);
+});
 
 function makeWebView({ missingTag = false, missingNote = false, failCreate = false } = {}) {
   const tags = {};

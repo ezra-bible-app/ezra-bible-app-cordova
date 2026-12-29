@@ -125,6 +125,7 @@ jobs:
 
       - name: Run iOS UI tests
         run: |
+          set -o pipefail
           mkdir -p smoke-test-output
           derived_data="$RUNNER_TEMP/ezra-ios-derived-data-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           if [[ "$IOS_XCODE_CONTAINER" == workspace ]]; then
@@ -143,7 +144,8 @@ jobs:
             -derivedDataPath "$derived_data" \
             -resultBundlePath "smoke-test-output/ios-ui-tests-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.xcresult" \
             -parallel-testing-enabled NO \
-            -only-testing:EzraSmokeUITests/EzraSmokeUITests
+            -only-testing:EzraSmokeUITests/EzraSmokeUITests 2>&1 | tee smoke-test-output/ios-smoke.log
+          node scripts/smoke-contract.js ios smoke-test-output/ios-smoke.log
 
       - name: Capture simulator screenshot
         if: always()

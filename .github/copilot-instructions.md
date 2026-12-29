@@ -16,6 +16,10 @@ on macOS.
 
 ## Sources and builds
 
+- The cross-platform smoke contract is `tests/smoke/scenarios.json`; see
+  `tests/smoke/README.md` for scenario markers, CI verification and pending
+  parity. Emit a pass only after the platform's assertions succeed. Use
+  `--strict-parity` to expose all pending scenarios; do not treat them as passes.
 - The shared app is the `ezra-bible-app` Git submodule. Edit its sources, not
   generated files under `www/` or `platforms/ios/`. Check both repositories'
   working trees and preserve existing changes.

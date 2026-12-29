@@ -8,6 +8,7 @@
 const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const { chapterFixture } = require('../tests/smoke/scenarios.json');
 
 const PACKAGE = 'net.ezrabibleapp.cordova';
 const root = path.resolve(__dirname, '..');
@@ -184,17 +185,33 @@ async function confirmPrivacyOptions(webView) {
   await webView.waitFor('the privacy options to be saved', `ipcSettings.get('firstStartDone', false)`);
 }
 
+async function checkPrivacyAfterRelaunch(webView) {
+  await webView.waitFor('the module assistant after relaunch', `(() => {
+    const assistant = document.querySelector('#module-settings-assistant');
+    return Boolean(assistant && assistant.getClientRects().length > 0);
+  })()`, 120000);
+  const state = await webView.evaluate(`(async () => ({
+    confirmed: await ipcSettings.get('firstStartDone', false),
+    crashReports: await ipcSettings.get('sendCrashReports', true),
+    privacyVisible: Array.from(document.querySelectorAll('.privacy-options-dialog'))
+      .some(dialog => dialog.getClientRects().length > 0)
+  }))()`);
+  if (state?.confirmed !== true || state.crashReports !== false || state.privacyVisible !== false) {
+    throw new Error(`Privacy settings did not persist after relaunch: ${JSON.stringify(state)}`);
+  }
+}
+
 async function installKjv(webView) {
   const attempts = 3;
 
   for (let attempt = 1; ; attempt++) {
     try {
       const updateResult = await webView.evaluate('ipcNsi.updateRepositoryConfig()', 150000);
-      if (updateResult?.CrossWire !== true) {
+      if (updateResult?.[chapterFixture.repository] !== true) {
         throw new Error(`Repository update failed: ${JSON.stringify(updateResult)}`);
       }
 
-      const installResult = await webView.evaluate(`ipcNsi.installModule('CrossWire', 'KJV')`, 320000);
+      const installResult = await webView.evaluate(`ipcNsi.installModule(${JSON.stringify(chapterFixture.repository)}, ${JSON.stringify(chapterFixture.module)})`, 320000);
       if (installResult !== 0) throw new Error(`Module installation returned ${installResult}`);
       break;
     } catch (error) {
@@ -205,10 +222,10 @@ async function installKjv(webView) {
   }
 
   await webView.evaluate(`(async () => {
-    await ipcSettings.set('bibleTranslation', 'KJV');
+    await ipcSettings.set('bibleTranslation', ${JSON.stringify(chapterFixture.module)});
     // The same updates the app performs after installing a translation itself
     await ipcNsi.refreshLocalModuleSnapshot();
-    app_controller.tab_controller.setBibleTranslationId('KJV');
+    app_controller.tab_controller.setBibleTranslationId(${JSON.stringify(chapterFixture.module)});
     await app_controller.tab_controller.refreshBibleTranslations();
 
     // Close the module assistant, which opens on first start
@@ -219,12 +236,13 @@ async function installKjv(webView) {
 }
 
 async function checkChapter(webView) {
-  await webView.evaluate(`app_controller.text_controller.loadBook('John', 'John', 'John', true, 1)`, 60000);
+  const { book, chapter, verseText } = chapterFixture;
+  await webView.evaluate(`app_controller.text_controller.loadBook(${JSON.stringify(book)}, ${JSON.stringify(book)}, ${JSON.stringify(book)}, true, ${JSON.stringify(chapter)})`, 60000);
 
   await webView.waitFor('John 1 to be displayed', `
     Array.from(document.querySelectorAll('.verse-text.first-bible-text')).some(verse =>
       verse.getClientRects().length > 0 &&
-      verse.innerText.replace(/\\s+/g, ' ').includes('In the beginning was the Word'))`);
+      verse.innerText.replace(/\\s+/g, ' ').includes(${JSON.stringify(verseText)}))`);
 }
 
 async function checkTagsAndNotes(webView) {
@@ -404,13 +422,25 @@ async function main() {
       adb(['install', apk], { timeout: 300000 });
     });
 
-    const webView = await step('Starting the app', startApp);
+    let webView = await step('Starting the app', startApp);
+    console.log('EZRA_SMOKE_PASS startup');
     await step('Confirming the privacy options', () => confirmPrivacyOptions(webView));
+    console.log('EZRA_SMOKE_PASS privacy-confirmed');
+    await step('Checking privacy after relaunch', async () => {
+      webView.socket.close();
+      adb(['shell', 'am', 'force-stop', PACKAGE]);
+      webView = await startApp();
+      await checkPrivacyAfterRelaunch(webView);
+    });
+    console.log('EZRA_SMOKE_PASS privacy-relaunch');
     await step('Installing the KJV from CrossWire', () => installKjv(webView));
+    console.log('EZRA_SMOKE_PASS kjv-installed');
 
     await step('Opening John 1', () => checkChapter(webView));
+    console.log('EZRA_SMOKE_PASS john-1');
     await step('Creating and checking tags and notes', () => checkTagsAndNotes(webView));
     await step('Displaying tags and notes', () => showTagsAndNotes(webView));
+    console.log('EZRA_SMOKE_PASS annotations-visible');
 
     webView.checkExceptions();
     checkForCrashes();
@@ -428,4 +458,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { checkTagsAndNotes, showTagsAndNotes, dismissLauncherAnr };
+module.exports = { checkTagsAndNotes, showTagsAndNotes, dismissLauncherAnr, checkPrivacyAfterRelaunch, checkChapter };

@@ -19,10 +19,12 @@ final class EzraSmokeUITests: XCTestCase {
     func testCordovaWebViewLaunches() {
         app.launch()
 
-        XCTAssertEqual(app.state, .runningForeground)
-
         let webView = app.webViews.firstMatch
-        XCTAssertTrue(webView.waitForExistence(timeout: 45), "Cordova WKWebView did not appear")
+        guard app.state == .runningForeground, webView.waitForExistence(timeout: 45) else {
+            XCTFail("Cordova WKWebView did not appear in the foreground")
+            return
+        }
+        print("EZRA_SMOKE_PASS startup")
     }
 
     func testFirstLaunchReachesPrivacyOptions() {
@@ -80,6 +82,7 @@ final class EzraSmokeUITests: XCTestCase {
             XCTFail("Module assistant did not appear after privacy confirmation")
             return
         }
+        print("EZRA_SMOKE_PASS privacy-confirmed")
 
         app.terminate()
         app.launch()
@@ -87,8 +90,11 @@ final class EzraSmokeUITests: XCTestCase {
             XCTFail("Module assistant did not appear after relaunch")
             return
         }
-        XCTAssertFalse(privacyTitle.exists, "Privacy options unexpectedly appeared again after relaunch")
-        XCTAssertEqual(app.state, .runningForeground, "App left the foreground after relaunch")
+        guard !privacyTitle.exists, app.state == .runningForeground else {
+            XCTFail("Privacy options reappeared or the app left the foreground after relaunch")
+            return
+        }
+        print("EZRA_SMOKE_PASS privacy-relaunch")
 
         guard addTranslations.isHittable else {
             XCTFail("Add Bible translations button was not hittable")
