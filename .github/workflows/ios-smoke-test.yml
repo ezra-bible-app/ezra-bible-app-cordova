@@ -1,0 +1,104 @@
+name: iOS smoke test
+
+on:
+  push:
+    branches: [master, development]
+  pull_request:
+    branches: [master, development]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke-test:
+    name: Build and run on simulator
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: ezra-bible-app/.nvmrc
+
+      - name: Install Cordova and app dependencies
+        run: |
+          brew install ios-webkit-debug-proxy
+          npm install -g cordova@13.0.0
+          npm --prefix ezra-bible-app install
+
+      - name: Prepare iOS platform
+        run: ./build.sh -c -p ios
+
+      - name: Build debug app
+        run: ./build.sh -p ios
+
+      - name: Verify app
+        run: |
+          app=$(find platforms/ios/build -path '*/App.app' -print -quit)
+          test -n "$app"
+          test -f "$app/Info.plist"
+          echo "IOS_APP=$app" >> "$GITHUB_ENV"
+
+      - name: Upload debug app
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-debug-ios
+          path: platforms/ios/build/**/App.app
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Create and boot iPhone simulator
+        run: |
+          read -r device_type runtime <<EOF
+          $(python3 - <<'PY'
+          import json
+          import subprocess
+
+          data = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]))
+          for runtime, devices in reversed(list(data["devices"].items())):
+              iphone = next((device for device in devices if device["name"].startswith("iPhone")), None)
+              if iphone:
+                  print(iphone["deviceTypeIdentifier"], runtime)
+                  break
+          else:
+              raise SystemExit("No available iPhone Simulator device and runtime found")
+          PY
+          )
+          EOF
+          udid=$(xcrun simctl create Ezra-iPhone-smoke "$device_type" "$runtime")
+          echo "IOS_UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+
+      - name: Run smoke test
+        run: node scripts/ios-smoke-test.js "$IOS_APP" "$IOS_UDID"
+
+      - name: Upload screenshot
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          path: smoke-test-output/screenshot.png
+          archive: false
+          if-no-files-found: ignore
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: smoke-test-output
+          path: |
+            smoke-test-output
+            !smoke-test-output/screenshot.png
+          if-no-files-found: ignore

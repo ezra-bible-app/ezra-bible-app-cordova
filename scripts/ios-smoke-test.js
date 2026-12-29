@@ -1,0 +1,386 @@
+// iOS smoke test: installs the debug app on a Simulator, waits for the app to
+// start, installs the KJV from CrossWire, and checks tags and notes.
+//
+// Usage: node scripts/ios-smoke-test.js [path/to/App.app] [simulator-udid]
+
+const { execFileSync, spawn } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+
+const PACKAGE = 'net.ezrabibleapp.cordova';
+const root = path.resolve(__dirname, '..');
+const app = path.resolve(process.argv[2] ||
+  path.join(root, 'platforms/ios/build/emulator/App.app'));
+const outputDir = path.join(root, 'smoke-test-output');
+
+let udid;
+let proxy;
+let proxyLog;
+
+const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+function simctl(args, options = {}) {
+  return execFileSync('xcrun', ['simctl', ...args],
+    { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, ...options });
+}
+
+function findSimulator() {
+  const requested = process.argv[3] || process.env.IOS_UDID;
+  if (requested) {
+    const devices = JSON.parse(simctl(['list', 'devices', '-j']));
+    const found = Object.values(devices.devices).flat()
+      .find(device => device.udid === requested);
+    if (!found || found.state !== 'Booted') {
+      throw new Error(`IOS_UDID ${requested} is not a booted Simulator`);
+    }
+    return requested;
+  }
+
+  const devices = JSON.parse(simctl(['list', 'devices', '-j']));
+  const booted = Object.values(devices.devices).flat()
+    .filter(device => device.state === 'Booted');
+  if (booted.length !== 1) {
+    throw new Error(`Expected exactly one booted Simulator, found ${booted.length}. Set IOS_UDID.`);
+  }
+  return booted[0].udid;
+}
+
+async function waitFor(description, check, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  let lastError;
+
+  while (Date.now() < deadline) {
+    try {
+      const result = await check();
+      if (result) return result;
+    } catch (error) {
+      if (error.fatal) throw error;
+      lastError = error;
+    }
+    await sleep(1000);
+  }
+  throw new Error(`Timed out waiting for ${description}` + (lastError ? `: ${lastError.message}` : ''));
+}
+
+function fatal(message) {
+  return Object.assign(new Error(message), { fatal: true });
+}
+
+class WebView {
+  constructor(socket) {
+    this.socket = socket;
+    this.lastId = 0;
+    this.pending = new Map();
+    this.exceptions = [];
+
+    socket.addEventListener('message', ({ data }) => this.onMessage(JSON.parse(data)));
+    socket.addEventListener('close', () => {
+      for (const { reject } of this.pending.values()) reject(new Error('DevTools connection closed'));
+      this.pending.clear();
+    });
+  }
+
+  onMessage({ id, method, params, result, error }) {
+    if (method === 'Runtime.exceptionThrown') {
+      const details = params.exceptionDetails;
+      this.exceptions.push(details.exception?.description || details.text);
+    } else if (method === 'Runtime.consoleAPICalled') {
+      const text = params.args.map(arg => arg.value ?? arg.description ?? '').join(' ');
+      console.log(`  [webview ${params.type}] ${text}`);
+    } else if (this.pending.has(id)) {
+      const { resolve, reject } = this.pending.get(id);
+      this.pending.delete(id);
+      if (error) reject(new Error(error.message));
+      else resolve(result);
+    }
+  }
+
+  send(method, params = {}, timeoutMs = 30000) {
+    if (this.socket.readyState !== WebSocket.OPEN) {
+      return Promise.reject(new Error('DevTools connection closed'));
+    }
+
+    return new Promise((resolve, reject) => {
+      const id = ++this.lastId;
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(`${method} timed out`));
+      }, timeoutMs);
+
+      this.pending.set(id, {
+        resolve: value => { clearTimeout(timer); resolve(value); },
+        reject: error => { clearTimeout(timer); reject(error); }
+      });
+      this.socket.send(JSON.stringify({ id, method, params }));
+    });
+  }
+
+  async evaluate(expression, timeoutMs) {
+    const { result, exceptionDetails } = await this.send('Runtime.evaluate',
+      { expression, awaitPromise: true, returnByValue: true }, timeoutMs);
+    if (exceptionDetails) {
+      throw new Error(exceptionDetails.exception?.description || exceptionDetails.text);
+    }
+    return result.value;
+  }
+
+  waitFor(description, expression, timeoutMs = 60000) {
+    return waitFor(description, () => {
+      this.checkExceptions();
+      return this.evaluate(expression);
+    }, timeoutMs);
+  }
+
+  checkExceptions() {
+    if (this.exceptions.length > 0) {
+      throw fatal(`Uncaught exception in the WebView:\n${this.exceptions.join('\n')}`);
+    }
+  }
+}
+
+async function connect() {
+  const proxyUrl = process.env.IOS_WEBKIT_PROXY_URL || 'http://127.0.0.1:9221';
+
+  const url = await waitFor('the WebView DevTools target', async () => {
+    const response = await fetch(`${proxyUrl}/json`, { signal: AbortSignal.timeout(5000) });
+    const targets = await response.json();
+    return targets.find(target => target.type === 'page')?.webSocketDebuggerUrl;
+  }, 60000);
+
+  const socket = new WebSocket(url);
+  await new Promise((resolve, reject) => {
+    socket.addEventListener('open', resolve, { once: true });
+    socket.addEventListener('error', () => reject(new Error('Could not connect to DevTools')), { once: true });
+  });
+
+  const webView = new WebView(socket);
+  await webView.send('Runtime.enable');
+  return webView;
+}
+
+async function startProxy() {
+  if (process.env.IOS_WEBKIT_PROXY_URL) return;
+  fs.mkdirSync(outputDir, { recursive: true });
+  proxyLog = fs.openSync(path.join(outputDir, 'webkit-debug-proxy.log'), 'a');
+  proxy = spawn('ios_webkit_debug_proxy',
+    ['-c', `${udid}:9221`, '-d'],
+    { stdio: ['ignore', proxyLog, proxyLog] });
+  await waitFor('the WebKit debug proxy', async () => {
+    try {
+      const response = await fetch('http://127.0.0.1:9221/json',
+        { signal: AbortSignal.timeout(5000) });
+      return response.ok;
+    } catch (_) {
+      return false;
+    }
+  }, 30000);
+}
+
+async function startApp() {
+  simctl(['launch', udid, PACKAGE], { timeout: 120000 });
+  const webView = await connect();
+
+  await webView.waitFor('startup to complete',
+    'Boolean(window.isStartupCompleted && window.isStartupCompleted())', 300000);
+
+  const dbResult = await webView.evaluate('window.cordovaBackendReady', 60000);
+  if (!(dbResult >= 0)) throw new Error(`Database initialization failed with result ${dbResult}`);
+
+  return webView;
+}
+
+async function confirmPrivacyOptions(webView) {
+  const okButton = '.privacy-options-dialog .ui-dialog-buttonpane button';
+  await webView.waitFor('the privacy options dialog', `Boolean(document.querySelector('${okButton}'))`);
+  await webView.evaluate(`(async () => {
+    await ipcSettings.set('sendCrashReports', false);
+    document.querySelector('${okButton}').click();
+  })()`);
+  await webView.waitFor('the privacy options to be saved', `ipcSettings.get('firstStartDone', false)`);
+}
+
+async function installKjv(webView) {
+  const attempts = 3;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const updateResult = await webView.evaluate('ipcNsi.updateRepositoryConfig()', 150000);
+      if (updateResult?.CrossWire !== true) {
+        throw new Error(`Repository update failed: ${JSON.stringify(updateResult)}`);
+      }
+      const installResult = await webView.evaluate(`ipcNsi.installModule('CrossWire', 'KJV')`, 320000);
+      if (installResult !== 0) throw new Error(`Module installation returned ${installResult}`);
+      break;
+    } catch (error) {
+      if (attempt === attempts) throw error;
+      console.log(`Installing KJV failed (attempt ${attempt}/${attempts}): ${error.message}`);
+      await sleep(30000);
+    }
+  }
+
+  await webView.evaluate(`(async () => {
+    await ipcSettings.set('bibleTranslation', 'KJV');
+    await ipcNsi.refreshLocalModuleSnapshot();
+    app_controller.tab_controller.setBibleTranslationId('KJV');
+    await app_controller.tab_controller.refreshBibleTranslations();
+    document.querySelectorAll('.ui-dialog-titlebar-close').forEach(button => {
+      if (button.getClientRects().length > 0) button.click();
+    });
+  })()`, 60000);
+}
+
+async function checkChapter(webView) {
+  await webView.evaluate(`app_controller.text_controller.loadBook('John', 'John', 'John', true, 1)`, 60000);
+  await webView.waitFor('John 1 to be displayed', `
+    Array.from(document.querySelectorAll('.verse-text.first-bible-text')).some(verse =>
+      verse.getClientRects().length > 0 &&
+      verse.innerText.replace(/\\s+/g, ' ').includes('In the beginning was the Word'))`);
+}
+
+async function checkTagsAndNotes(webView) {
+  await webView.evaluate(`(async () => {
+    const verses = [1, 2, 3].map(verseNr => ({
+      _bibleBookShortTitle: 'John',
+      _bibleBookId: 'john',
+      _absoluteVerseNr: verseNr,
+      _chapter: 1,
+      _verseNr: verseNr,
+      _isBookNoteVerse: false
+    }));
+    const tagAssignments = [
+      { title: 'Smoke test: Word', verses: [0, 1] },
+      { title: 'Smoke test: Life', verses: [1, 2] },
+      { title: 'Smoke test: Light', verses: [2] }
+    ];
+    const notes = [
+      { verse: 0, text: 'Smoke test note on John 1:1' },
+      { verse: 2, text: 'Smoke test note on John 1:3' }
+    ];
+
+    for (const tag of tagAssignments) {
+      const created = await ipcDb.createNewTag(tag.title);
+      if (!created?.success || !created.dbObject?.id) {
+        throw new Error('Could not create tag ' + tag.title + ': ' + JSON.stringify(created));
+      }
+      tag.id = created.dbObject.id;
+      const assigned = await ipcDb._ipcRenderer.call('db_updateTagsOnVerses', tag.id,
+        tag.verses.map(index => verses[index]), 'ENGLISH', 'add');
+      if (!assigned?.success) {
+        throw new Error('Could not assign tag ' + tag.title + ': ' + JSON.stringify(assigned));
+      }
+    }
+
+    for (const note of notes) {
+      const saved = await ipcDb.persistNote(note.text, verses[note.verse], 'ENGLISH');
+      if (!saved?.success) throw new Error('Could not save note ' + note.text + ': ' + JSON.stringify(saved));
+    }
+
+    const book = await ipcDb.getBibleBook('John');
+    if (!book?.id) throw new Error('Could not find John in the database');
+    const savedTags = await ipcDb.getBookVerseTags(book.id, 'eng');
+    const savedNotes = await ipcDb.getVerseNotesByBook(book.id, 'eng');
+    for (const tag of tagAssignments) {
+      for (const index of tag.verses) {
+        const key = 'eng-john-' + (index + 1);
+        if (!savedTags?.[key]?.some(saved => saved.tagId === tag.id && saved.tagTitle === tag.title)) {
+          throw new Error('Missing tag ' + tag.title + ' on John 1:' + (index + 1));
+        }
+      }
+    }
+    for (const note of notes) {
+      const key = 'eng-john-' + (note.verse + 1);
+      if (savedNotes?.[key]?.text !== note.text) {
+        throw new Error('Missing note on John 1:' + (note.verse + 1));
+      }
+    }
+  })()`, 120000);
+}
+
+async function showTagsAndNotes(webView) {
+  await webView.evaluate(`(async () => {
+    const notesOption = document.getElementById('showNotesOption');
+    const tagsOption = document.getElementById('showTagsOption');
+    await ipcSettings.set('showNotes', true);
+    await ipcSettings.set('showTags', true);
+    await notesOption.setOptionChecked();
+    await tagsOption.setOptionChecked();
+    app_controller.optionsMenu.showOrHideVerseNotesBasedOnOption();
+    app_controller.optionsMenu.showOrHideVerseTagsBasedOnOption();
+    const loaded = await app_controller.text_controller.loadBook('John', 'John', 'John', true, 1);
+    if (!loaded) throw new Error('Could not reload John 1');
+  })()`, 120000);
+
+  await webView.waitFor('tags and notes to be displayed on John 1', `(() => {
+    const expected = [
+      { verse: 1, tags: ['Smoke test: Word'], note: 'Smoke test note on John 1:1' },
+      { verse: 2, tags: ['Smoke test: Word', 'Smoke test: Life'] },
+      { verse: 3, tags: ['Smoke test: Life', 'Smoke test: Light'], note: 'Smoke test note on John 1:3' }
+    ];
+    return expected.every(({ verse, tags, note }) =>
+      Array.from(document.querySelectorAll('.verse-box[verse-bible-book-short="John"][abs-verse-nr="' + verse + '"]'))
+        .some(box => {
+          const visibleTags = Array.from(box.querySelectorAll('.tag-box .tag'))
+            .filter(tag => tag.getClientRects().length > 0)
+            .map(tag => tag.innerText.trim());
+          const noteText = box.querySelector('.verse-notes .verse-notes-text');
+          return tags.every(tag => visibleTags.includes(tag)) &&
+            (!note || (noteText && noteText.getClientRects().length > 0 && noteText.innerText.includes(note)));
+        }));
+  })()`);
+}
+
+function saveDiagnostics() {
+  fs.mkdirSync(outputDir, { recursive: true });
+  try {
+    simctl(['io', udid, 'screenshot', path.join(outputDir, 'screenshot.png')],
+      { timeout: 60000 });
+  } catch (error) {
+    console.error(`Could not save screenshot.png: ${error.message}`);
+  }
+  try {
+    fs.writeFileSync(path.join(outputDir, 'simulator-log.txt'),
+      simctl(['spawn', udid, 'log', 'show', '--last', '5m',
+        '--style', 'compact', '--predicate', `process == "App"`],
+      { timeout: 60000 }));
+  } catch (error) {
+    console.error(`Could not save simulator-log.txt: ${error.message}`);
+  }
+}
+
+async function step(description, action) {
+  console.log(`\n== ${description}`);
+  return action();
+}
+
+async function main() {
+  if (!fs.existsSync(app)) throw new Error(`App not found: ${app}`);
+  udid = findSimulator();
+
+  try {
+    await step('Installing the app', () => {
+      simctl(['uninstall', udid, PACKAGE]);
+      simctl(['install', udid, app], { timeout: 300000 });
+    });
+    await startProxy();
+    const webView = await step('Starting the app', startApp);
+    await step('Confirming the privacy options', () => confirmPrivacyOptions(webView));
+    await step('Installing the KJV from CrossWire', () => installKjv(webView));
+    await step('Opening John 1', () => checkChapter(webView));
+    await step('Creating and checking tags and notes', () => checkTagsAndNotes(webView));
+    await step('Displaying tags and notes', () => showTagsAndNotes(webView));
+    webView.checkExceptions();
+    console.log('\nSmoke test passed.');
+  } finally {
+    saveDiagnostics();
+    if (proxy) proxy.kill();
+    if (proxyLog) fs.closeSync(proxyLog);
+  }
+}
+
+if (require.main === module) {
+  main().then(() => process.exit(0), error => {
+    console.error(`\nSmoke test failed: ${error.message}`);
+    process.exit(1);
+  });
+}
+
+module.exports = { checkTagsAndNotes, showTagsAndNotes, findSimulator };
