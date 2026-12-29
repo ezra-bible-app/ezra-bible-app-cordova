@@ -113,6 +113,14 @@ jobs:
       - name: Run smoke test
         run: node scripts/ios-smoke-test.js "$IOS_APP" "$IOS_UDID"
 
+      - name: Remove smoke-test simulator
+        if: always()
+        run: |
+          if [[ -n "${IOS_UDID:-}" ]]; then
+            xcrun simctl shutdown "$IOS_UDID" || true
+            xcrun simctl delete "$IOS_UDID" || true
+          fi
+
       - name: Upload screenshot
         if: always()
         uses: actions/upload-artifact@v7

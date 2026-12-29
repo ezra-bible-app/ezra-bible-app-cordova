@@ -208,10 +208,13 @@ function findSimulatorWebInspectorSocket() {
   if (sockets.length === 0) {
     throw new Error('Could not find the Simulator Web Inspector socket under /private/tmp');
   }
+  const newestSocket = sockets
+    .map(socket => ({ socket, modifiedAt: fs.statSync(socket).mtimeMs }))
+    .sort((left, right) => right.modifiedAt - left.modifiedAt)[0].socket;
   if (sockets.length > 1) {
-    throw new Error(`Found multiple Simulator Web Inspector sockets: ${sockets.join(', ')}`);
+    console.log(`Found ${sockets.length} Simulator Web Inspector sockets; selecting newest: ${newestSocket}`);
   }
-  return `unix:${sockets[0]}`;
+  return `unix:${newestSocket}`;
 }
 
 async function startProxy() {
