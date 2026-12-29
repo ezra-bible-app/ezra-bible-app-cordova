@@ -1,7 +1,7 @@
 // iOS smoke test: installs the debug app on a Simulator, waits for the app to
 // start, installs the KJV from CrossWire, and checks tags and notes.
 //
-// Usage: node scripts/ios-smoke-test.js [path/to/App.app] [simulator-udid]
+// Usage: node scripts/ios-smoke-test.js [path/to/*.app] [simulator-udid]
 
 const { execFileSync, spawn } = require('child_process');
 const fs = require('fs');
@@ -9,13 +9,55 @@ const path = require('path');
 
 const PACKAGE = 'net.ezrabibleapp.cordova';
 const root = path.resolve(__dirname, '..');
-const app = path.resolve(process.argv[2] ||
-  path.join(root, 'platforms/ios/build/emulator/App.app'));
 const outputDir = path.join(root, 'smoke-test-output');
 
 let udid;
 let proxy;
 let proxyLog;
+
+function findAppBundle(requested) {
+  if (requested) {
+    const resolved = path.resolve(requested);
+    return fs.existsSync(resolved) && fs.existsSync(path.join(resolved, 'Info.plist'))
+      ? resolved
+      : null;
+  }
+
+  const candidates = [process.env.IOS_APP].filter(Boolean);
+  for (const candidate of candidates) {
+    const resolved = path.resolve(candidate);
+    if (fs.existsSync(resolved) && fs.existsSync(path.join(resolved, 'Info.plist'))) {
+      return resolved;
+    }
+  }
+
+  const preferredDir = path.join(root, 'platforms/ios/build/Debug-iphonesimulator');
+  const buildDir = path.join(root, 'platforms/ios/build');
+
+  function walk(directory) {
+    if (!fs.existsSync(directory)) return [];
+    const found = [];
+    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+      const entryPath = path.join(directory, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name.endsWith('.app')) {
+          if (fs.existsSync(path.join(entryPath, 'Info.plist'))) found.push(entryPath);
+        } else {
+          found.push(...walk(entryPath));
+        }
+      }
+    }
+    return found;
+  }
+
+  const preferred = walk(preferredDir);
+  if (preferred.length > 0) return preferred[0];
+
+  const fromBuild = walk(buildDir);
+  return fromBuild.length > 0 ? fromBuild[0] : null;
+}
+
+const app = findAppBundle(process.argv[2]);
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -352,7 +394,8 @@ async function step(description, action) {
 }
 
 async function main() {
-  if (!fs.existsSync(app)) throw new Error(`App not found: ${app}`);
+  if (!app || !fs.existsSync(app)) throw new Error(`App not found${app ? `: ${app}` : ' in platforms/ios/build'}`);
+
   udid = findSimulator();
 
   try {
@@ -383,4 +426,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { checkTagsAndNotes, showTagsAndNotes, findSimulator };
+module.exports = { checkTagsAndNotes, showTagsAndNotes, findSimulator, findAppBundle };

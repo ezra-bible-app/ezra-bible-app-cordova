@@ -212,9 +212,9 @@ if [ "$PLATFORM" = "android" ]; then
 elif [ "$PLATFORM" = "ios" ]; then
   if [ "$MODE" = "release" ]; then
     echo "Running Cordova release build for iOS..."
-    cordova build ios --release
+    cordova build ios --release || exit $?
   else
-    echo "Running Cordova debug build for iOS..."
-    cordova build ios -- --developmentTeam="62TW7J7JJ7"
+    echo "Running Cordova debug simulator build for iOS..."
+    cordova build ios --emulator --debug -- --developmentTeam="62TW7J7JJ7" || exit $?
   fi
 fi

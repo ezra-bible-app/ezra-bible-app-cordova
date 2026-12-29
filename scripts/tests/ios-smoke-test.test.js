@@ -1,7 +1,10 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const vm = require('node:vm');
-const { checkTagsAndNotes, showTagsAndNotes } = require('../ios-smoke-test.js');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { checkTagsAndNotes, showTagsAndNotes, findAppBundle } = require('../ios-smoke-test.js');
 
 function makeWebView({ missingTag = false, missingNote = false, failCreate = false } = {}) {
   const tags = {};
@@ -112,4 +115,23 @@ test('iOS enables tags and notes, reloads the book and checks rendered content',
     ['check', 'showNotesOption'], ['check', 'showTagsOption'],
     ['showNotes'], ['showTags'], ['loadBook', 'John', 'John', 'John', true, 1]
   ]);
+});
+
+test('iOS app discovery accepts an app bundle with Info.plist', () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ezra-ios-app-'));
+  const app = path.join(tempDir, 'Test.app');
+  fs.mkdirSync(app);
+  fs.writeFileSync(path.join(app, 'Info.plist'), '');
+
+  assert.equal(findAppBundle(app), app);
+  fs.rmSync(tempDir, { recursive: true, force: true });
+});
+
+test('iOS app discovery rejects a directory without Info.plist', () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ezra-ios-app-'));
+  const app = path.join(tempDir, 'Test.app');
+  fs.mkdirSync(app);
+
+  assert.equal(findAppBundle(app), null);
+  fs.rmSync(tempDir, { recursive: true, force: true });
 });

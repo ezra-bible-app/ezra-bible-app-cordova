@@ -44,17 +44,40 @@ jobs:
         run: ./build.sh -p ios
 
       - name: Verify app
+        id: verify-app
         run: |
-          app=$(find platforms/ios/build -path '*/App.app' -print -quit)
-          test -n "$app"
-          test -f "$app/Info.plist"
+          set -e
+          app=""
+
+          for candidate in $(find platforms/ios/build/Debug-iphonesimulator -type d -name '*.app' -print 2>/dev/null); do
+            if test -f "$candidate/Info.plist"; then
+              app="$candidate"
+              break
+            fi
+          done
+
+          if test -z "$app"; then
+            app=$(find platforms/ios/build -type d -name '*.app' -print -quit 2>/dev/null || true)
+          fi
+
+          if test -z "$app" || test ! -f "$app/Info.plist"; then
+            echo "No valid iOS app bundle found after the Cordova build."
+            echo "Cordova: $(npx cordova --version)"
+            xcodebuild -version
+            echo "Build output inventory:"
+            find platforms/ios/build -maxdepth 4 -print 2>/dev/null | sort | tail -n 200 || true
+            exit 1
+          fi
+
           echo "IOS_APP=$app" >> "$GITHUB_ENV"
+          echo "app=$app" >> "$GITHUB_OUTPUT"
+          echo "Verified iOS app: $app"
 
       - name: Upload debug app
         uses: actions/upload-artifact@v7
         with:
           name: app-debug-ios
-          path: platforms/ios/build/**/App.app
+          path: ${{ steps.verify-app.outputs.app }}
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
