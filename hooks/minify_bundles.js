@@ -1,5 +1,6 @@
 // Cordova after_prepare hook for Android and iOS (debug and release): minifies the
 // JavaScript bundles in the prepared platform assets. The sources in www/ stay unminified.
+// Skipped during "cordova platform add", so that a clean build only minifies once.
 // Function and class names are kept, so that plain stack traces stay readable.
 // Source maps, built from Browserify's inline maps:
 // - Debug builds embed them in the bundles, because remote DevTools cannot load files from
@@ -55,6 +56,8 @@ async function minifyPlatforms(projectRoot, platforms, release) {
 }
 
 module.exports = (context) => {
+  // "platform add" runs a prepare too, whose output the following build overwrites
+  if (/\bplatforms? add\b/.test(context.cmdLine)) return;
   const { projectRoot, platforms, options } = context.opts;
   return minifyPlatforms(projectRoot, platforms, Boolean(options && options.release));
 };
