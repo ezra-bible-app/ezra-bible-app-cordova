@@ -31,6 +31,11 @@ jobs:
         with:
           node-version-file: ezra-bible-app/.nvmrc
 
+      - name: Prefer Apple Silicon Homebrew
+        run: |
+          echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
+          echo "/opt/homebrew/sbin" >> "$GITHUB_PATH"
+
       - name: Install Cordova and app dependencies
         run: |
           brew install ios-webkit-debug-proxy
