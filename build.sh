@@ -103,7 +103,7 @@ if [ "$FAST" = true ]; then
     echo "Fast build: updating bundled frontend JavaScript and root index.html only."
     echo "Run a full build for other web assets, templates, dependencies, plugins, or native changes."
     npm --prefix ezra-bible-app run bundle
-    for bundle in ezra_init.js codemirror.js strongs.js chart.js fuse.js; do
+    for bundle in ezra_init.js codemirror.js strongs.js chart.js fuse.js dropbox.js; do
       cp "ezra-bible-app/dist/$bundle" "www/dist/$bundle"
       cp "ezra-bible-app/dist/$bundle" "$assets/dist/$bundle"
     done
