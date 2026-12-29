@@ -17,7 +17,7 @@ concurrency:
 jobs:
   smoke-test:
     name: Build and run on simulator
-    runs-on: macos-26
+    runs-on: [macos-26, macos-27]
     timeout-minutes: 60
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: 1
