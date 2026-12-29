@@ -136,9 +136,10 @@ public class EzraWindowInsets extends CordovaPlugin {
         // Some older WebViews report a viewport larger than their clipped native view.
         if (force || fullyVisible == null || fullyVisible != isFullyVisible) {
             fullyVisible = isFullyVisible;
+            // A layout can happen before the document exists; onPageFinished applies the class then.
             webView.getEngine().evaluateJavascript(
-                    "document.documentElement.classList.toggle('android-window-insets', "
-                            + isFullyVisible + ");", null);
+                    "document.documentElement && document.documentElement.classList.toggle("
+                            + "'android-window-insets', " + isFullyVisible + ");", null);
         }
     }
 }
