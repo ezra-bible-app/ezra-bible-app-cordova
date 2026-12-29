@@ -31,14 +31,8 @@ jobs:
         with:
           node-version-file: ezra-bible-app/.nvmrc
 
-      - name: Prefer Apple Silicon Homebrew
-        run: |
-          echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
-          echo "/opt/homebrew/sbin" >> "$GITHUB_PATH"
-
       - name: Install Cordova and app dependencies
         run: |
-          brew install ios-webkit-debug-proxy
           npm install -g cordova@13.0.0
           npm --prefix ezra-bible-app install
 
@@ -110,8 +104,30 @@ jobs:
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
 
-      - name: Run smoke test
-        run: node scripts/ios-smoke-test.js "$IOS_APP" "$IOS_UDID"
+      - name: Verify iOS UI test scheme
+        run: xcodebuild -list -workspace platforms/ios/App.xcworkspace
+
+      - name: Run iOS UI tests
+        run: |
+          mkdir -p smoke-test-output
+          derived_data="$RUNNER_TEMP/ezra-ios-derived-data-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          xcodebuild test \
+            -workspace platforms/ios/App.xcworkspace \
+            -scheme EzraSmokeUITests \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=$IOS_UDID" \
+            -derivedDataPath "$derived_data" \
+            -resultBundlePath "smoke-test-output/ios-ui-tests-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.xcresult" \
+            -parallel-testing-enabled NO \
+            -only-testing:EzraSmokeUITests/EzraSmokeUITests/testCordovaWebViewLaunches
+
+      - name: Capture simulator screenshot
+        if: always()
+        run: |
+          mkdir -p smoke-test-output
+          if [[ -n "${IOS_UDID:-}" ]]; then
+            xcrun simctl io "$IOS_UDID" screenshot smoke-test-output/screenshot.png || true
+          fi
 
       - name: Remove smoke-test simulator
         if: always()
@@ -120,6 +136,7 @@ jobs:
             xcrun simctl shutdown "$IOS_UDID" || true
             xcrun simctl delete "$IOS_UDID" || true
           fi
+          rm -rf "$RUNNER_TEMP/ezra-ios-derived-data-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 
       - name: Upload screenshot
         if: always()

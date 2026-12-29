@@ -38,9 +38,13 @@ function targets(projectPath) {
 
 test('updates each legacy CordovaLib configuration and is idempotent', (t) => {
     const { projectPath, context } = fixture(t, '15.0');
-    assert.ok(targets(projectPath).every(target => target === '11.0'));
+    const originalTargets = targets(projectPath);
+    assert.ok(originalTargets.length > 0);
+    assert.ok(originalTargets.every(target => target === '11.0'));
     updateDeploymentTarget(context);
-    assert.deepEqual(targets(projectPath), ['15.0', '15.0']);
+    const updatedTargets = targets(projectPath);
+    assert.equal(updatedTargets.length, originalTargets.length);
+    assert.ok(updatedTargets.every(target => target === '15.0'));
     const updated = fs.readFileSync(projectPath, 'utf8');
     updateDeploymentTarget(context);
     assert.equal(fs.readFileSync(projectPath, 'utf8'), updated);

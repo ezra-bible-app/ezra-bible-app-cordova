@@ -1,0 +1,92 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const test = require('node:test');
+const xcode = require('xcode');
+const addIosUiTestTarget = require('../add_ios_ui_test_target');
+
+function fixture(t) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cordova-ios-ui-test-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const platformRoot = path.join(root, 'platforms', 'ios');
+    const projectDirectory = path.join(platformRoot, 'App.xcodeproj');
+    fs.mkdirSync(projectDirectory, { recursive: true });
+    const templateProject = path.join(path.dirname(require.resolve('cordova-ios/package.json')),
+        'templates', 'project', '__PROJECT_NAME__.xcodeproj', 'project.pbxproj');
+    const projectPath = path.join(projectDirectory, 'project.pbxproj');
+    fs.writeFileSync(projectPath,
+        fs.readFileSync(templateProject, 'utf8').replaceAll('__PROJECT_NAME__', 'App'));
+    const testSourceDirectory = path.join(root, 'tests', 'ios');
+    fs.mkdirSync(testSourceDirectory, { recursive: true });
+    fs.copyFileSync(path.resolve(__dirname, '../../tests/ios/EzraSmokeUITests.swift'),
+        path.join(testSourceDirectory, 'EzraSmokeUITests.swift'));
+    fs.writeFileSync(path.join(root, 'config.xml'), `<?xml version="1.0"?>
+<widget xmlns="http://www.w3.org/ns/widgets">
+  <platform name="ios"><preference name="deployment-target" value="15.0" /></platform>
+</widget>`);
+
+    return {
+        root,
+        projectPath,
+        context: {
+            opts: { projectRoot: root, cordova: { platforms: ['ios'] } },
+            requireCordovaModule: require
+        }
+    };
+}
+
+function parsedProject(projectPath) {
+    const project = xcode.project(projectPath);
+    project.parseSync();
+    return project;
+}
+
+test('creates an idempotent UI-test target, app dependency and shared scheme', (t) => {
+    const { root, projectPath, context } = fixture(t);
+    addIosUiTestTarget(context);
+
+    const project = parsedProject(projectPath);
+    const testId = Object.entries(project.pbxNativeTargetSection())
+        .find(([id, target]) => !id.endsWith('_comment') &&
+            target.name.replace(/^"|"$/g, '') === 'EzraSmokeUITests')[0];
+    const appId = Object.entries(project.pbxNativeTargetSection())
+        .find(([id, target]) => !id.endsWith('_comment') &&
+            target.productType === '"com.apple.product-type.application"')[0];
+    const appTarget = project.pbxNativeTargetSection()[appId];
+    const testTarget = project.pbxNativeTargetSection()[testId];
+    assert.equal(testTarget.productType, '"com.apple.product-type.bundle.ui-testing"');
+    assert.ok(!appTarget.dependencies.some(dependency =>
+        project.hash.project.objects.PBXTargetDependency[dependency.value]?.target === testId));
+    assert.ok(testTarget.dependencies.some(dependency =>
+        project.hash.project.objects.PBXTargetDependency[dependency.value].target === appId));
+    const projectAttributes = project.getFirstProject().firstProject.attributes.TargetAttributes;
+    assert.equal(projectAttributes[testId].TestTargetID, appId);
+    const testConfigurationList = project.pbxXCConfigurationList()[testTarget.buildConfigurationList];
+    const testConfigurations = testConfigurationList.buildConfigurations.map(configuration =>
+        project.pbxXCBuildConfigurationSection()[configuration.value].buildSettings);
+    assert.ok(testConfigurations.length > 0);
+    for (const settings of testConfigurations) {
+        assert.equal(settings.PRODUCT_BUNDLE_IDENTIFIER, '"net.ezrabibleapp.cordova.uitests"');
+        assert.equal(settings.GENERATE_INFOPLIST_FILE, 'YES');
+        assert.equal(settings.IPHONEOS_DEPLOYMENT_TARGET, '15.0');
+        assert.equal(settings.TEST_TARGET_NAME, 'App');
+    }
+    assert.equal(fs.readFileSync(path.join(root, 'platforms', 'ios', 'App.xcodeproj',
+        'xcshareddata', 'xcschemes', 'EzraSmokeUITests.xcscheme'), 'utf8').includes(testId), true);
+    assert.equal(fs.existsSync(path.join(root, 'platforms', 'ios', 'EzraSmokeUITests',
+        'EzraSmokeUITests.swift')), true);
+
+    const firstProject = fs.readFileSync(projectPath, 'utf8');
+    const trackedSource = path.join(root, 'tests', 'ios', 'EzraSmokeUITests.swift');
+    const generatedSource = path.join(root, 'platforms', 'ios', 'EzraSmokeUITests',
+        'EzraSmokeUITests.swift');
+    fs.appendFileSync(trackedSource, '\n// refreshed by prepare');
+    addIosUiTestTarget(context);
+    assert.equal(fs.readFileSync(projectPath, 'utf8'), firstProject);
+    assert.equal(fs.readFileSync(generatedSource, 'utf8'), fs.readFileSync(trackedSource, 'utf8'));
+});
+
+test('does nothing when iOS is not being prepared', () => {
+    assert.doesNotThrow(() => addIosUiTestTarget({ opts: { cordova: { platforms: ['android'] } } }));
+});
