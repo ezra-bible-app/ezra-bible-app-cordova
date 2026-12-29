@@ -201,12 +201,27 @@ async function connect() {
   return webView;
 }
 
+function findSimulatorWebInspectorSocket() {
+  const sockets = execFileSync('find', ['/private/tmp', '-type', 's',
+    '-name', 'com.apple.webinspectord_sim.socket'], { encoding: 'utf8' })
+    .trim().split('\n').filter(Boolean);
+  if (sockets.length === 0) {
+    throw new Error('Could not find the Simulator Web Inspector socket under /private/tmp');
+  }
+  if (sockets.length > 1) {
+    throw new Error(`Found multiple Simulator Web Inspector sockets: ${sockets.join(', ')}`);
+  }
+  return `unix:${sockets[0]}`;
+}
+
 async function startProxy() {
   if (process.env.IOS_WEBKIT_PROXY_URL) return;
   fs.mkdirSync(outputDir, { recursive: true });
   proxyLog = fs.openSync(path.join(outputDir, 'webkit-debug-proxy.log'), 'a');
+  const simulatorSocket = findSimulatorWebInspectorSocket();
+  console.log(`Using Simulator Web Inspector socket: ${simulatorSocket}`);
   proxy = spawn('ios_webkit_debug_proxy',
-    ['-d'],
+    ['-s', simulatorSocket, '-d'],
     { stdio: ['ignore', proxyLog, proxyLog] });
   let spawnError;
   proxy.once('error', error => {
