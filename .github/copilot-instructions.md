@@ -1,6 +1,7 @@
-# macOS: Cordova iOS development
+# Cordova development and testing
 
-Apply this guidance when building or debugging the Cordova iOS app on macOS.
+The sources and test guidance applies to all platforms. The iOS sections apply
+on macOS.
 
 ## Sources and builds
 
@@ -9,7 +10,10 @@ Apply this guidance when building or debugging the Cordova iOS app on macOS.
   working trees and preserve existing changes.
 - The root `npm test` is a placeholder. Run frontend tests from the submodule,
   for example `npm --prefix ezra-bible-app test -- --runInBand <test-path>`.
-- For Cordova frontend JavaScript changes, regenerate the bundle with
+  jsdom tests do not cover platform-specific layout or defaults, so also verify
+  UI changes on a device or Simulator (for example, Cordova tabs default to
+  showing search results in a popup).
+- For Cordova iOS frontend JavaScript changes, regenerate the bundle with
   `npm --prefix ezra-bible-app run bundle`. CSS changes do not need bundling.
   Cordova's `before_prepare` hook copies the shared frontend and backend
   sources into `www/`; `cordova prepare ios` then updates the iOS project and
@@ -66,22 +70,82 @@ Apply this guidance when building or debugging the Cordova iOS app on macOS.
   can take time; wait for initialization before concluding that a prompt or
   error is absent.
 
-## Android device debugging
+## Android device testing
+
+### Device and tooling
 
 - An authorized physical Android phone may be available via `adb`; check
   `adb devices -l` before relying on it. Do not record device identifiers,
   private app data, account information, or other sensitive details in the
   repository.
-- A debuggable Cordova build can expose its WebView through Chrome DevTools
+- The screen must be unlocked for UI tests and measurements. Ask the user to
+  unlock it. For long runs use `adb shell svc power stayon usb`, and restore it
+  with `adb shell svc power stayon false` afterwards.
+- A debug build exposes its WebView through Chrome DevTools
   (`webview_devtools_remote_<pid>` via `adb forward`); use `adb logcat` for
-  native and Node.js logs. Confirm the target and installed package before
-  testing, and remove any forwarding created for the session afterward.
-- Preserve the user's app data and installed APK during experiments. Before
-  replacing an APK or running state-changing tests, ensure a verified backup
-  and restoration plan; do not clear data or uninstall the app. Restore and
-  verify the original APK and app state after temporary experiments.
-- For frontend-only experiments, prefer a matched debug APK with only the
-  required bundled assets changed over a full rebuild. Check signing-key
-  compatibility before installation, and retain no experimental build changes
-  unless requested. Avoid `build.sh` without reviewing its destructive cleanup,
-  dependency modifications, and network operations.
+  native and Node.js logs, and `adb exec-out screencap -p` for screenshots.
+  The PID changes on every launch, so set up the forwarding again after a
+  restart. Confirm the target and installed package before testing, and remove
+  any forwarding created for the session.
+
+### Protecting the installed app
+
+- The installed app holds the user's real data and may sync it with Dropbox
+  when launched or paused. Never clear its data or uninstall it, and do not run
+  state-changing tests in it.
+- Deploying the current sources with `./build.sh -p android --fast --deploy`,
+  when that is wanted, keeps the app data. `--fast` needs a previous full build
+  and only updates the JavaScript bundles and `index.html`. Avoid a full
+  `build.sh` run without reviewing its destructive cleanup, dependency
+  modifications, and network operations.
+- For experiments, measurements, older revisions or release builds, install
+  under a temporary application ID instead.
+
+### Temporary test app
+
+- Create `platforms/android/build-extras.gradle` (not the existing file in
+  `app/`) with `android { defaultConfig { applicationIdSuffix ".perf" } }`.
+- Build with `./gradlew :app:assembleDebug` or `:app:assembleRelease` in
+  `platforms/android`. Sign release APKs for testing with the debug keystore
+  using `apksigner`, so that debug and release builds can replace each other
+  with `adb install -r -d` without losing the test data.
+- To compare variants, replace only the files in
+  `platforms/android/app/src/main/assets/www/` before each Gradle build. Build
+  older revisions in a temporary `git worktree` of the submodule.
+- A new test app has no Bible modules. Install the debug build first, then copy
+  only the public SWORD modules, never the configuration, database or tokens:
+
+  ```sh
+  adb shell "run-as net.ezrabibleapp.cordova tar c files/ezra/sword |
+    run-as net.ezrabibleapp.cordova.perf tar x"
+  ```
+
+- If the test app was launched before the modules were copied, it has cached an
+  empty module list: remove `ezra.localModuleSnapshot` from `localStorage` and
+  restart. Then open a chapter, so that each launch restores the same content.
+- Release builds are not debuggable: neither `run-as` nor DevTools work, and
+  `console.log` output does not reach `logcat`. Prepare data with the debug
+  build first.
+- Verify with a screenshot that the app shows the expected content before
+  relying on test results.
+
+### Startup measurements
+
+- Follow the method in
+  [the bundle size startup measurements](../ezra-bible-app/doc/performance/cordova-bundle-size-startup-impact.md).
+  The profiler is enabled by setting `ezra.startupProfiling` to `1` in
+  `localStorage`; for release builds, force it on in the copied
+  `assets/www/lib/startup_profile.js` and temporarily log its lines from
+  `onConsoleMessage` in `SystemWebChromeClient.java`.
+- Measure cold starts (`adb shell am force-stop`), discard warm-up launches
+  after each installation (Node assets are extracted on the first one),
+  alternate the variant order and report medians with ranges. Run long
+  measurements in the background and write each result to a file.
+
+### Cleanup
+
+- Uninstall only the temporary test app, delete the temporary
+  `build-extras.gradle`, worktrees and APKs, restore edited files under
+  `platforms/android`, and rebuild with `./build.sh -p android --fast`.
+- Remove test settings such as the profiling flag, `adb` forwardings and the
+  stay-awake setting. Check `git status` in both repositories.
