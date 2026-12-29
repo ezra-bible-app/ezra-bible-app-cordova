@@ -15,6 +15,7 @@ let udid;
 let proxy;
 let proxyLog;
 let webkitProxyUrl;
+let launchedAppId;
 
 function findAppBundle(requested) {
   if (requested) {
@@ -192,11 +193,11 @@ async function connect() {
       const response = await fetch(`${proxyUrl}/json`, { signal: AbortSignal.timeout(5000) });
       observedTargets = await response.json();
       appTarget = observedTargets.find(target =>
-        target.url?.startsWith('app://localhost/') && target.webSocketDebuggerUrl);
+        target.appId === launchedAppId && target.webSocketDebuggerUrl);
       return appTarget?.webSocketDebuggerUrl;
     }, 60000);
   } catch (error) {
-    error.message += `\nInspectable targets: ${JSON.stringify(observedTargets.map(({ appId, title, url }) => ({ appId, title, url })))}`;
+    error.message += `\nExpected WebView appId: ${launchedAppId}\nInspectable targets: ${JSON.stringify(observedTargets.map(({ appId, title, url }) => ({ appId, title, url })))}`;
     throw error;
   }
   console.log(`Connected inspector target: ${appTarget.appId} - ${appTarget.title}`);
@@ -459,7 +460,12 @@ async function main() {
       simctl(['uninstall', udid, PACKAGE]);
       simctl(['install', udid, app], { timeout: 300000 });
     });
-    await step('Launching the app', () => simctl(['launch', udid, PACKAGE], { timeout: 120000 }));
+    const launchOutput = await step('Launching the app', () =>
+      simctl(['launch', udid, PACKAGE], { timeout: 120000 }));
+    const launchedPid = launchOutput.match(new RegExp(`${PACKAGE}:\\s*(\\d+)`))?.[1];
+    if (!launchedPid) throw new Error(`Could not read app PID from simctl launch output: ${launchOutput.trim()}`);
+    launchedAppId = `PID:${launchedPid}`;
+    console.log(`Launched app inspector ID: ${launchedAppId}`);
     await startProxy();
     const webView = await step('Connecting to the app', startApp);
     await step('Confirming the privacy options', () => confirmPrivacyOptions(webView));
