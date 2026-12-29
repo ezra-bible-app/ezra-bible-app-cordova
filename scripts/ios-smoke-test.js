@@ -124,7 +124,8 @@ class WebView {
     });
   }
 
-  onMessage({ id, method, params, result, error }) {
+  onMessage(message) {
+    const { id, method, params, result, error } = message;
     if (method === 'Runtime.exceptionThrown') {
       const details = params.exceptionDetails;
       this.exceptions.push(details.exception?.description || details.text);
@@ -132,14 +133,20 @@ class WebView {
       const text = params.args.map(arg => arg.value ?? arg.description ?? '').join(' ');
       console.log(`  [webview ${params.type}] ${text}`);
     } else if (this.pending.has(id)) {
-      const { resolve, reject } = this.pending.get(id);
+      const { resolve, reject, trace } = this.pending.get(id);
       this.pending.delete(id);
-      if (error) reject(new Error(error.message));
+      if (trace) console.log(`[INSPECTOR RECV] ${JSON.stringify(message)}`);
+      if (error) {
+        const protocolError = Object.assign(
+          new Error(`Inspector protocol error ${error.code ?? ''}: ${error.message}`),
+          { fatal: true, code: error.code, response: message });
+        reject(protocolError);
+      }
       else resolve(result);
     }
   }
 
-  send(method, params = {}, timeoutMs = 30000) {
+  send(method, params = {}, timeoutMs = 30000, trace = false) {
     if (this.socket.readyState !== WebSocket.OPEN) {
       return Promise.reject(new Error('DevTools connection closed'));
     }
@@ -151,21 +158,37 @@ class WebView {
         reject(new Error(`${method} timed out`));
       }, timeoutMs);
 
+      const request = { id, method, params };
       this.pending.set(id, {
         resolve: value => { clearTimeout(timer); resolve(value); },
-        reject: error => { clearTimeout(timer); reject(error); }
+        reject: error => { clearTimeout(timer); reject(error); },
+        trace
       });
-      this.socket.send(JSON.stringify({ id, method, params }));
+      if (trace) console.log(`[INSPECTOR SEND] ${JSON.stringify(request)}`);
+      this.socket.send(JSON.stringify(request));
     });
   }
 
   async evaluate(expression, timeoutMs) {
-    const { result, exceptionDetails } = await this.send('Runtime.evaluate',
+    const response = await this.send('Runtime.evaluate',
       { expression, awaitPromise: true, returnByValue: true }, timeoutMs);
+    return this.readEvaluationResult(response);
+  }
+
+  readEvaluationResult(response) {
+    const exceptionDetails = response.exceptionDetails;
     if (exceptionDetails) {
       throw new Error(exceptionDetails.exception?.description || exceptionDetails.text);
     }
-    return result.value;
+    if (response.wasThrown) {
+      throw new Error(response.result?.description || 'JavaScript evaluation threw an exception');
+    }
+
+    if (Object.hasOwn(response, 'result')) {
+      if (Object.hasOwn(response.result, 'value')) return response.result.value;
+      if (Object.hasOwn(response.result, 'result')) return response.result.result.value;
+    }
+    throw new Error(`Unexpected Runtime.evaluate response: ${JSON.stringify(response)}`);
   }
 
   waitFor(description, expression, timeoutMs = 60000) {
@@ -209,6 +232,11 @@ async function connect() {
   });
 
   const webView = new WebView(socket);
+  const probeResponse = await webView.send('Runtime.evaluate',
+    { expression: '1 + 1', returnByValue: true }, 5000, true);
+  const probeValue = webView.readEvaluationResult(probeResponse);
+  if (probeValue !== 2) throw new Error(`Inspector Runtime.evaluate probe returned ${JSON.stringify(probeValue)}, expected 2`);
+  console.log(`Inspector Runtime.evaluate probe passed: ${probeValue}`);
   return webView;
 }
 
