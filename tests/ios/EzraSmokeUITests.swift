@@ -98,6 +98,45 @@ final class EzraSmokeUITests: XCTestCase {
         let languagePrompt = webView.staticTexts.matching(
             NSPredicate(format: "label CONTAINS[c] %@", "Please choose at least one of the following languages")
         ).firstMatch
-        XCTAssertTrue(languagePrompt.waitForExistence(timeout: 30), "Module language selection did not appear")
+        guard languagePrompt.waitForExistence(timeout: 30) else {
+            XCTFail("Module language selection did not appear")
+            return
+        }
+
+        let english = webView.switches.matching(
+            NSPredicate(format: "label BEGINSWITH[c] %@", "English")
+        ).firstMatch
+        guard english.waitForExistence(timeout: 300) else {
+            XCTFail("English was not available after the repository catalog update")
+            return
+        }
+        for _ in 0..<4 where !english.isHittable {
+            webView.swipeUp()
+        }
+        guard english.isHittable else {
+            XCTFail("English language switch was not hittable")
+            return
+        }
+        if (english.value as? String) != "1" {
+            english.tap()
+        }
+        let selected = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", "1"), object: english
+        )
+        guard XCTWaiter.wait(for: [selected], timeout: 15) == .completed else {
+            XCTFail("English language was not selected")
+            return
+        }
+
+        let next = webView.menuItems["Next"].firstMatch
+        guard next.waitForExistence(timeout: 15), next.isHittable else {
+            XCTFail("Module assistant Next control was not hittable")
+            return
+        }
+        next.tap()
+        let repositoryPrompt = webView.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS[c] %@", "Select at least one of the following SWORD repositories")
+        ).firstMatch
+        XCTAssertTrue(repositoryPrompt.waitForExistence(timeout: 60), "Module repository selection did not appear")
     }
 }

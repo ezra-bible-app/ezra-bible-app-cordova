@@ -90,6 +90,10 @@ on macOS.
   WebKit exposes the `Send error reports` HTML checkbox to XCTest as a `Switch`
   with values `1` and `0`, and the English confirmation button is `Ok`. Use the
   attached accessibility hierarchy to verify roles and labels when selectors fail.
+- The module language prompt can appear while repository data is still loading;
+  wait for a usable language control before advancing. Assistant language,
+  repository and module checkboxes use shadow DOM, so inspect a Simulator
+  hierarchy after loading before relying on their XCTest roles or labels.
 - Keep the XCTest/hook/app contract in tracked sources: put test steps in the
   Swift test, PBX target and scheme wiring in the `after_prepare` hook, and any
   app accessibility identifiers or readiness state in the shared app sources
