@@ -163,7 +163,8 @@ on pull requests and pushes to `master` and `development`, and can be started
 manually. It builds the debug APK and runs it on an x86_64 emulator (API 34):
 the app must start, download the KJV from CrossWire and display John 1. A
 CrossWire outage therefore fails the test. The debug APK, the logcat and a
-screenshot are uploaded as workflow artifacts. The APK is kept for 14 days.
+screenshot are uploaded as workflow artifacts. The screenshot (`screenshot.png`)
+is not zipped. The APK is kept for 14 days.
 
 To run the test locally (Node.js 22 or newer), build with x86_64 support, start
 a single x86_64 emulator and run the script:
