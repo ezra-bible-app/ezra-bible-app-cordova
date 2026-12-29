@@ -1,5 +1,5 @@
 // Android smoke test: installs the debug APK on an emulator, waits for the app to
-// start, installs the KJV from CrossWire and checks that John 1 is displayed.
+// start, installs the KJV from CrossWire, displays John 1 and saves tags and notes.
 // The app's WebView is driven through the Chrome DevTools protocol (Node >= 22).
 //
 // Usage: node scripts/android-smoke-test.js [path/to/app-debug.apk]
@@ -227,6 +227,68 @@ async function checkChapter(webView) {
       verse.innerText.replace(/\\s+/g, ' ').includes('In the beginning was the Word'))`);
 }
 
+async function checkTagsAndNotes(webView) {
+  await webView.evaluate(`(async () => {
+    const verses = [1, 2, 3].map(verseNr => ({
+      _bibleBookShortTitle: 'John',
+      _bibleBookId: 'john',
+      _absoluteVerseNr: verseNr,
+      _chapter: 1,
+      _verseNr: verseNr,
+      _isBookNoteVerse: false
+    }));
+    const tagAssignments = [
+      { title: 'Smoke test: Word', verses: [0, 1] },
+      { title: 'Smoke test: Life', verses: [1, 2] },
+      { title: 'Smoke test: Light', verses: [2] }
+    ];
+    const notes = [
+      { verse: 0, text: 'Smoke test note on John 1:1' },
+      { verse: 2, text: 'Smoke test note on John 1:3' }
+    ];
+
+    for (const tag of tagAssignments) {
+      const created = await ipcDb.createNewTag(tag.title);
+      if (!created?.success || !created.dbObject?.id) {
+        throw new Error('Could not create tag ' + tag.title + ': ' + JSON.stringify(created));
+      }
+      tag.id = created.dbObject.id;
+      // Use the database IPC directly: the tag panel has not been refreshed.
+      const assigned = await ipcDb._ipcRenderer.call('db_updateTagsOnVerses', tag.id,
+        tag.verses.map(index => verses[index]), 'ENGLISH', 'add');
+      if (!assigned?.success) {
+        throw new Error('Could not assign tag ' + tag.title + ': ' + JSON.stringify(assigned));
+      }
+    }
+
+    for (const note of notes) {
+      const saved = await ipcDb.persistNote(note.text, verses[note.verse], 'ENGLISH');
+      if (!saved?.success) {
+        throw new Error('Could not save note ' + note.text + ': ' + JSON.stringify(saved));
+      }
+    }
+
+    const book = await ipcDb.getBibleBook('John');
+    if (!book?.id) throw new Error('Could not find John in the database');
+    const savedTags = await ipcDb.getBookVerseTags(book.id, 'eng');
+    const savedNotes = await ipcDb.getVerseNotesByBook(book.id, 'eng');
+    for (const tag of tagAssignments) {
+      for (const index of tag.verses) {
+        const key = 'eng-john-' + (index + 1);
+        if (!savedTags?.[key]?.some(saved => saved.tagId === tag.id && saved.tagTitle === tag.title)) {
+          throw new Error('Missing tag ' + tag.title + ' on John 1:' + (index + 1));
+        }
+      }
+    }
+    for (const note of notes) {
+      const key = 'eng-john-' + (note.verse + 1);
+      if (savedNotes?.[key]?.text !== note.text) {
+        throw new Error('Missing note on John 1:' + (note.verse + 1));
+      }
+    }
+  })()`, 120000);
+}
+
 function checkForCrashes() {
   const crashes = adb(['logcat', '-b', 'crash', '-d']);
   if (crashes.includes(PACKAGE)) throw new Error(`The app crashed:\n${crashes}`);
@@ -269,6 +331,7 @@ async function main() {
     await step('Installing the KJV from CrossWire', () => installKjv(webView));
 
     await step('Opening John 1', () => checkChapter(webView));
+    await step('Creating and checking tags and notes', () => checkTagsAndNotes(webView));
 
     webView.checkExceptions();
     checkForCrashes();
@@ -279,7 +342,11 @@ async function main() {
   }
 }
 
-main().then(() => process.exit(0), error => {
-  console.error(`\nSmoke test failed: ${error.message}`);
-  process.exit(1);
-});
+if (require.main === module) {
+  main().then(() => process.exit(0), error => {
+    console.error(`\nSmoke test failed: ${error.message}`);
+    process.exit(1);
+  });
+}
+
+module.exports = { checkTagsAndNotes };
