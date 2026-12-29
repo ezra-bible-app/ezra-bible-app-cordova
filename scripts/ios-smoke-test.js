@@ -197,7 +197,6 @@ async function connect() {
   });
 
   const webView = new WebView(socket);
-  await webView.send('Runtime.enable');
   return webView;
 }
 
