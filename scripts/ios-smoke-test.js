@@ -181,7 +181,7 @@ class WebView {
 }
 
 async function connect() {
-  const proxyUrl = process.env.IOS_WEBKIT_PROXY_URL || 'http://127.0.0.1:9221';
+  const proxyUrl = process.env.IOS_WEBKIT_PROXY_URL || 'http://127.0.0.1:9222';
 
   const url = await waitFor('the WebView DevTools target', async () => {
     const response = await fetch(`${proxyUrl}/json`, { signal: AbortSignal.timeout(5000) });
@@ -205,11 +205,14 @@ async function startProxy() {
   fs.mkdirSync(outputDir, { recursive: true });
   proxyLog = fs.openSync(path.join(outputDir, 'webkit-debug-proxy.log'), 'a');
   proxy = spawn('ios_webkit_debug_proxy',
-    ['-c', `${udid}:9221`, '-d'],
+    ['-d'],
     { stdio: ['ignore', proxyLog, proxyLog] });
+  proxy.once('error', error => {
+    fs.appendFileSync(path.join(outputDir, 'webkit-debug-proxy.log'), `${error.stack}\n`);
+  });
   await waitFor('the WebKit debug proxy', async () => {
     try {
-      const response = await fetch('http://127.0.0.1:9221/json',
+      const response = await fetch('http://127.0.0.1:9222/json',
         { signal: AbortSignal.timeout(5000) });
       return response.ok;
     } catch (_) {
