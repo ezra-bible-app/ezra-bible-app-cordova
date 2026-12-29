@@ -1,0 +1,97 @@
+name: Android smoke test
+
+on:
+  push:
+    branches: [master, development]
+  pull_request:
+    branches: [master, development]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke-test:
+    name: Build and run on emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      # The emulator needs x86_64 binaries, which are not part of normal builds
+      EZRA_ANDROID_X86_64: 1
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: ezra-bible-app/.nvmrc
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.12"
+
+      - name: Install apt dependencies
+        run: sudo apt-get update && sudo apt-get install -y libcurl4-gnutls-dev subversion
+
+      - name: Install Android SDK packages
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-36" "ndk;27.2.12479018"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+
+      - name: Install Cordova and app dependencies
+        run: |
+          npm install -g cordova@13.0.0
+          npm --prefix ezra-bible-app install
+
+      - name: Build debug APK
+        run: ./build.sh -p android
+
+      # build.sh does not stop on every error, so check the result
+      - name: Verify APK
+        run: |
+          apk=platforms/android/app/build/outputs/apk/debug/app-debug.apk
+          test -f "$apk"
+          contents=$(unzip -Z1 "$apk")
+          grep -qx 'lib/x86_64/libnode.so' <<< "$contents"
+          for module in node_sword_interface node_sqlite3 node_bible_sync; do
+            grep -q "nodejs-native-assets-x86_64/.*/$module\.node" <<< "$contents"
+          done
+
+      - name: Enable KVM group perms
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run smoke test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disk-size: 6G
+          # Each line of "script" runs in a separate shell
+          script: node scripts/android-smoke-test.js
+
+      - name: Upload logs and screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-test-output
+          path: smoke-test-output
+          if-no-files-found: ignore

@@ -22,3 +22,5 @@ release-signing.properties
 
 package-lock.json
 sourcemaps/
+
+smoke-test-output/

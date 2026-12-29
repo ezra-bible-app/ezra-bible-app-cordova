@@ -155,3 +155,25 @@ synthetic pending database migration was also applied successfully in the
 isolated Android installation. Desktop migration and Dropbox tests passed, with
 Dropbox requests mocked. An actual older user database, live Dropbox
 synchronization and iOS were not tested.
+
+## 8) Smoke test
+
+The [Android smoke test workflow](.github/workflows/android-smoke-test.yml) runs
+on pull requests and pushes to `master` and `development`, and can be started
+manually. It builds the debug APK and runs it on an x86_64 emulator (API 34):
+the app must start, download the KJV from CrossWire and display John 1. A
+CrossWire outage therefore fails the test. The logcat and a screenshot are
+uploaded as workflow artifacts.
+
+To run the test locally (Node.js 22 or newer), build with x86_64 support, start
+a single x86_64 emulator and run the script:
+
+```sh
+EZRA_ANDROID_X86_64=1 ./build.sh -p android
+node scripts/android-smoke-test.js
+```
+
+The test only runs against emulators. It **uninstalls any existing installation
+of the app** on the emulator, including its data. The results are written to
+`smoke-test-output/`. If several emulators are running, select one with
+`ANDROID_SERIAL`.
