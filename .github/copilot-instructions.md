@@ -3,6 +3,17 @@
 The sources and test guidance applies to all platforms. The iOS sections apply
 on macOS.
 
+## Progress reporting
+
+- For long-running builds, tests and CI runs, report progress often without
+  waiting to be asked. State what is running and the expected duration if there
+  is a basis for it, then check about once per minute and report the current
+  stage, any failures and what comes next.
+- When the log is quiet, check which processes are using the CPU (e.g. with
+  `ps --sort=-pcpu`) to tell what the run is doing.
+- Run such commands in the background and write their output to a log file, so
+  that progress can be checked while they run.
+
 ## Sources and builds
 
 - The shared app is the `ezra-bible-app` Git submodule. Edit its sources, not
