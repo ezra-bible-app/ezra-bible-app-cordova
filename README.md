@@ -83,6 +83,19 @@ and fullscreen modes retain consistent spacing.
 The deeplinks plugin regenerates `ul_web_hooks/ios` during preparation, so
 preserve any local changes there first.
 
+Android and iOS builds, debug and release alike, minify the JavaScript bundles
+in the prepared platform assets (`hooks/minify_bundles.js`), including Android
+fast builds. The files in `www/dist` stay unminified.
+
+Function and class names are kept, so plain-text stack traces, for example in
+logcat, stay readable. Their line and column numbers refer to the minified code.
+
+- **Debug builds** embed source maps in the bundles, so Chrome DevTools
+  (`chrome://inspect`) and Safari Web Inspector show the original files and lines.
+- **Release builds** contain no source maps. They are written to
+  `sourcemaps/<platform>/` for decoding traces. Keep them with each release, as
+  the next release build overwrites them.
+
 ## 7) Deploying the app to a device
 
 Connect the Android device with a USB cable and make sure it is listed when invoking `adb devices`.
@@ -102,7 +115,7 @@ existing prepared Android project, installed dependencies and native build:
 ./build.sh -p android --fast --deploy --serial DEVICE_SERIAL
 ```
 
-`--fast` rebuilds the Browserify bundle, copies it and the main app's root
+`--fast` rebuilds and minifies the Browserify bundles, copies them and the main app's root
 `index.html` into the existing Cordova and Android assets, and runs incremental
 Gradle `:app:assembleDebug`. The resulting APK is
 `platforms/android/app/build/outputs/apk/debug/app-debug.apk`. `--deploy`

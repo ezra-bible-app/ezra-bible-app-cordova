@@ -22,7 +22,8 @@ Apply this guidance when building or debugging the Cordova iOS app on macOS.
   an incremental frontend-only Simulator check can copy the newly bundled
   `ezra-bible-app/dist/{ezra_init,codemirror,strongs,chart,fuse,dropbox}.js` to
   `platforms/ios/www/dist/`,
-  and changed CSS to its corresponding `platforms/ios/www/css/` path. Verify
+  run `node hooks/minify_bundles.js ios` to minify them as a prepare would,
+  and copy changed CSS to its corresponding `platforms/ios/www/css/` path. Verify
   the copies match. These generated copies are only for the local check;
   run a safe Cordova prepare when regenerating the project or distributing.
 - Build the prepared workspace using an available Simulator destination, e.g.:

@@ -21,3 +21,4 @@ release-signing.properties
 *.keystore.*
 
 package-lock.json
+sourcemaps/

@@ -109,6 +109,7 @@ if [ "$FAST" = true ]; then
     done
     cp ezra-bible-app/index.html www/index.html
     cp ezra-bible-app/index.html "$assets/index.html"
+    node hooks/minify_bundles.js android
     (cd platforms/android && ./gradlew :app:assembleDebug)
     if [ ! -f "$apk" ]; then
       echo "Debug APK was not created: $apk" >&2
