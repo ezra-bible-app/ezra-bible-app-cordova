@@ -327,18 +327,63 @@ function checkForCrashes() {
   if (crashes.includes(PACKAGE)) throw new Error(`The app crashed:\n${crashes}`);
 }
 
-function saveDiagnostics() {
+function launcherAnrFocused(adbCall) {
+  const windows = adbCall(['shell', 'dumpsys', 'window'], { timeout: 30000 });
+  return /^.*mCurrentFocus=.*Application Not Responding: com\.google\.android\.apps\.nexuslauncher(?:\s|})/m.test(windows);
+}
+
+async function dismissLauncherAnr(adbCall, beforeDismiss) {
+  if (!launcherAnrFocused(adbCall)) return false;
+
+  const dumpPath = `/data/local/tmp/ezra-smoke-window-${process.pid}.xml`;
+  let xml;
+  try {
+    adbCall(['shell', 'uiautomator', 'dump', dumpPath], { timeout: 30000 });
+    xml = adbCall(['shell', 'cat', dumpPath], { timeout: 30000 });
+  } finally {
+    adbCall(['shell', 'rm', '-f', dumpPath], { timeout: 30000 });
+  }
+
+  const buttons = (xml.match(/<node\b[^>]*>/g) || [])
+    .filter(node => /\bresource-id="android:id\/aerr_close"/.test(node));
+  if (buttons.length !== 1) throw new Error('Could not identify the launcher ANR close button');
+  const bounds = buttons[0].match(/\bbounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
+  if (!bounds) throw new Error('Could not determine launcher ANR close button bounds');
+  const [, left, top, right, bottom] = bounds.map(Number);
+  if (right <= left || bottom <= top) throw new Error('Invalid launcher ANR close button bounds');
+  if (!launcherAnrFocused(adbCall)) throw new Error('Launcher ANR lost focus before dismissal');
+
+  beforeDismiss();
+  console.log('Dismissing the Pixel Launcher ANR dialog before taking the screenshot.');
+  adbCall(['shell', 'input', 'tap', String(Math.floor((left + right) / 2)),
+    String(Math.floor((top + bottom) / 2))], { timeout: 30000 });
+  await waitFor('the launcher ANR dialog to close', () => !launcherAnrFocused(adbCall), 10000);
+  return true;
+}
+
+async function saveDiagnostics() {
   fs.mkdirSync(outputDir, { recursive: true });
   const save = (file, args, options) => {
     try {
       fs.writeFileSync(path.join(outputDir, file), adb(args, { timeout: 60000, ...options }));
+      return true;
     } catch (error) {
       console.error(`Could not save ${file}: ${error.message}`);
+      return false;
     }
   };
 
   save('logcat.txt', ['logcat', '-d', '-v', 'threadtime', '-b', 'main,system,crash']);
-  save('screenshot.png', ['exec-out', 'screencap', '-p'], { encoding: 'buffer' });
+  const screenshotSaved = save('screenshot.png', ['exec-out', 'screencap', '-p'], { encoding: 'buffer' });
+  if (!screenshotSaved) return;
+  try {
+    const dismissed = await dismissLauncherAnr(adb, () => {
+      fs.copyFileSync(path.join(outputDir, 'screenshot.png'), path.join(outputDir, 'screenshot-before-dismissal.png'));
+    });
+    if (dismissed) save('screenshot.png', ['exec-out', 'screencap', '-p'], { encoding: 'buffer' });
+  } catch (error) {
+    console.error(`Could not dismiss launcher ANR for the screenshot: ${error.message}`);
+  }
 }
 
 async function step(description, action) {
@@ -371,7 +416,7 @@ async function main() {
     checkForCrashes();
     console.log('\nSmoke test passed.');
   } finally {
-    saveDiagnostics();
+    await saveDiagnostics();
     if (forwardedPort) adb(['forward', '--remove', `tcp:${forwardedPort}`]);
   }
 }
@@ -383,4 +428,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { checkTagsAndNotes, showTagsAndNotes };
+module.exports = { checkTagsAndNotes, showTagsAndNotes, dismissLauncherAnr };

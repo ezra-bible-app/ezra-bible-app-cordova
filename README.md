@@ -165,7 +165,9 @@ the app must start, download the KJV from CrossWire, display John 1, save severa
 verse tags and notes, and verify they appear after reloading the book. A
 CrossWire outage therefore fails the test. The debug APK, the logcat and a
 screenshot are uploaded as workflow artifacts. The screenshot (`screenshot.png`)
-is not zipped. The APK is kept for 14 days.
+is not zipped. If a Pixel Launcher "not responding" dialog obscures it, the
+test dismisses that specific dialog and keeps the original screenshot with the
+logs as `screenshot-before-dismissal.png`. The APK is kept for 14 days.
 
 To run the test locally (Node.js 22 or newer), build with x86_64 support, start
 a single x86_64 emulator and run the script:

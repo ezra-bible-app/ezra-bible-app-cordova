@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const vm = require('node:vm');
-const { checkTagsAndNotes, showTagsAndNotes } = require('../android-smoke-test.js');
+const { checkTagsAndNotes, showTagsAndNotes, dismissLauncherAnr } = require('../android-smoke-test.js');
 
 function makeWebView({ missingTag = false, missingNote = false, failCreate = false } = {}) {
   const tags = {};
@@ -112,4 +112,50 @@ test('enables tags and notes, reloads the book and checks rendered content', asy
     ['check', 'showNotesOption'], ['check', 'showTagsOption'],
     ['showNotes'], ['showTags'], ['loadBook', 'John', 'John', 'John', true, 1]
   ]);
+});
+
+test('dismisses only the focused Pixel Launcher ANR and preserves the original first', async () => {
+  const calls = [];
+  let dismissed = false;
+  const adb = args => {
+    calls.push(args);
+    if (args[1] === 'dumpsys') {
+      return dismissed ? 'mCurrentFocus=Window{u0 net.ezrabibleapp.cordova}' :
+        'mCurrentFocus=Window{u0 Application Not Responding: com.google.android.apps.nexuslauncher}';
+    }
+    if (args[1] === 'cat') {
+      return '<hierarchy><node bounds="[100,200][500,300]" resource-id="android:id/aerr_close" /></hierarchy>';
+    }
+    if (args[1] === 'input') dismissed = true;
+    return '';
+  };
+  assert.equal(await dismissLauncherAnr(adb, () => calls.push(['preserve'])), true);
+  const preserve = calls.findIndex(args => args[0] === 'preserve');
+  const tap = calls.findIndex(args => args[1] === 'input');
+  assert.ok(preserve >= 0 && preserve < tap);
+  assert.deepEqual(calls[tap], ['shell', 'input', 'tap', '300', '250']);
+  assert.ok(calls.some(args => args[1] === 'rm'));
+});
+
+test('does not dismiss another app ANR', async () => {
+  const calls = [];
+  const adb = args => {
+    calls.push(args);
+    return 'mCurrentFocus=Window{u0 Application Not Responding: net.ezrabibleapp.cordova}';
+  };
+  assert.equal(await dismissLauncherAnr(adb, () => assert.fail('must not preserve')), false);
+  assert.equal(calls.length, 1);
+});
+
+test('does not tap when the launcher ANR close button cannot be identified', async () => {
+  const calls = [];
+  const adb = args => {
+    calls.push(args);
+    if (args[1] === 'dumpsys') return 'mCurrentFocus=Window{u0 Application Not Responding: com.google.android.apps.nexuslauncher}';
+    if (args[1] === 'cat') return '<hierarchy><node resource-id="android:id/aerr_wait" /></hierarchy>';
+    return '';
+  };
+  await assert.rejects(dismissLauncherAnr(adb, () => assert.fail('must not preserve')), /close button/);
+  assert.ok(calls.some(args => args[1] === 'rm'));
+  assert.ok(!calls.some(args => args[1] === 'input'));
 });
