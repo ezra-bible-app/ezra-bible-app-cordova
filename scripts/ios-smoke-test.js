@@ -187,7 +187,7 @@ async function connect() {
   const url = await waitFor('the WebView DevTools target', async () => {
     const response = await fetch(`${proxyUrl}/json`, { signal: AbortSignal.timeout(5000) });
     const targets = await response.json();
-    return targets.find(target => target.type === 'page')?.webSocketDebuggerUrl;
+    return targets.find(target => target.webSocketDebuggerUrl)?.webSocketDebuggerUrl;
   }, 60000);
 
   const socket = new WebSocket(url);
