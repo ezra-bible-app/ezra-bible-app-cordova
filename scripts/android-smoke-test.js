@@ -289,6 +289,39 @@ async function checkTagsAndNotes(webView) {
   })()`, 120000);
 }
 
+async function showTagsAndNotes(webView) {
+  await webView.evaluate(`(async () => {
+    const notesOption = document.getElementById('showNotesOption');
+    const tagsOption = document.getElementById('showTagsOption');
+    await ipcSettings.set('showNotes', true);
+    await ipcSettings.set('showTags', true);
+    await notesOption.setOptionChecked();
+    await tagsOption.setOptionChecked();
+    app_controller.optionsMenu.showOrHideVerseNotesBasedOnOption();
+    app_controller.optionsMenu.showOrHideVerseTagsBasedOnOption();
+    const loaded = await app_controller.text_controller.loadBook('John', 'John', 'John', true, 1);
+    if (!loaded) throw new Error('Could not reload John 1');
+  })()`, 120000);
+
+  await webView.waitFor('tags and notes to be displayed on John 1', `(() => {
+    const expected = [
+      { verse: 1, tags: ['Smoke test: Word'], note: 'Smoke test note on John 1:1' },
+      { verse: 2, tags: ['Smoke test: Word', 'Smoke test: Life'] },
+      { verse: 3, tags: ['Smoke test: Life', 'Smoke test: Light'], note: 'Smoke test note on John 1:3' }
+    ];
+    return expected.every(({ verse, tags, note }) =>
+      Array.from(document.querySelectorAll('.verse-box[verse-bible-book-short="John"][abs-verse-nr="' + verse + '"]'))
+        .some(box => {
+          const visibleTags = Array.from(box.querySelectorAll('.tag-box .tag'))
+            .filter(tag => tag.getClientRects().length > 0)
+            .map(tag => tag.innerText.trim());
+          const noteText = box.querySelector('.verse-notes .verse-notes-text');
+          return tags.every(tag => visibleTags.includes(tag)) &&
+            (!note || (noteText && noteText.getClientRects().length > 0 && noteText.innerText.includes(note)));
+        }));
+  })()`);
+}
+
 function checkForCrashes() {
   const crashes = adb(['logcat', '-b', 'crash', '-d']);
   if (crashes.includes(PACKAGE)) throw new Error(`The app crashed:\n${crashes}`);
@@ -332,6 +365,7 @@ async function main() {
 
     await step('Opening John 1', () => checkChapter(webView));
     await step('Creating and checking tags and notes', () => checkTagsAndNotes(webView));
+    await step('Displaying tags and notes', () => showTagsAndNotes(webView));
 
     webView.checkExceptions();
     checkForCrashes();
@@ -349,4 +383,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { checkTagsAndNotes };
+module.exports = { checkTagsAndNotes, showTagsAndNotes };

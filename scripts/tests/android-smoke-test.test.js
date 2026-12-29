@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const vm = require('node:vm');
-const { checkTagsAndNotes } = require('../android-smoke-test.js');
+const { checkTagsAndNotes, showTagsAndNotes } = require('../android-smoke-test.js');
 
 function makeWebView({ missingTag = false, missingNote = false, failCreate = false } = {}) {
   const tags = {};
@@ -64,4 +64,52 @@ test('fails when creating a tag fails', async () => {
 test('fails when an assignment or note is missing on readback', async () => {
   await assert.rejects(checkTagsAndNotes(makeWebView({ missingTag: true })), /Missing tag/);
   await assert.rejects(checkTagsAndNotes(makeWebView({ missingNote: true })), /Missing note/);
+});
+
+test('enables tags and notes, reloads the book and checks rendered content', async () => {
+  const calls = [];
+  const boxes = [
+    { tags: ['Smoke test: Word'], note: 'Smoke test note on John 1:1' },
+    { tags: ['Smoke test: Word', 'Smoke test: Life'] },
+    { tags: ['Smoke test: Life', 'Smoke test: Light'], note: 'Smoke test note on John 1:3' }
+  ].map(({ tags, note }) => ({
+    querySelectorAll: () => tags.map(innerText => ({ innerText, getClientRects: () => [1] })),
+    querySelector: () => note ? { innerText: note, getClientRects: () => [1] } : null
+  }));
+  const context = {
+    ipcSettings: { set: async (key, value) => calls.push(['set', key, value]) },
+    document: {
+      getElementById: id => ({ setOptionChecked: async () => calls.push(['check', id]) }),
+      querySelectorAll: selector => {
+        const match = selector.match(/abs-verse-nr="(\d+)"/);
+        return match ? [boxes[Number(match[1]) - 1]] : [];
+      }
+    },
+    app_controller: {
+      optionsMenu: {
+        showOrHideVerseNotesBasedOnOption: () => calls.push(['showNotes']),
+        showOrHideVerseTagsBasedOnOption: () => calls.push(['showTags'])
+      },
+      text_controller: {
+        loadBook: async (...args) => { calls.push(['loadBook', ...args]); return true; }
+      }
+    }
+  };
+  const webView = {
+    evaluate: expression => vm.runInNewContext(expression, context),
+    waitFor: async (description, expression) => {
+      assert.equal(description, 'tags and notes to be displayed on John 1');
+      assert.equal(vm.runInNewContext(expression, context), true);
+      boxes[0].querySelector = () => ({ innerText: 'wrong', getClientRects: () => [1] });
+      assert.equal(vm.runInNewContext(expression, context), false);
+      boxes[0].querySelector = () => ({ innerText: 'Smoke test note on John 1:1', getClientRects: () => [] });
+      assert.equal(vm.runInNewContext(expression, context), false);
+    }
+  };
+  await showTagsAndNotes(webView);
+  assert.deepEqual(calls, [
+    ['set', 'showNotes', true], ['set', 'showTags', true],
+    ['check', 'showNotesOption'], ['check', 'showTagsOption'],
+    ['showNotes'], ['showTags'], ['loadBook', 'John', 'John', 'John', true, 1]
+  ]);
 });
