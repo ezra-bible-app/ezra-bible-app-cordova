@@ -105,14 +105,38 @@ jobs:
           xcrun simctl bootstatus "$udid" -b
 
       - name: Verify iOS UI test scheme
-        run: xcodebuild -list -workspace platforms/ios/App.xcworkspace
+        run: |
+          if [[ -d platforms/ios/App.xcworkspace ]]; then
+            echo "IOS_XCODE_CONTAINER=workspace" >> "$GITHUB_ENV"
+            xcode_container_args=(-workspace "platforms/ios/App.xcworkspace")
+          elif [[ -d platforms/ios/App.xcodeproj ]]; then
+            echo "IOS_XCODE_CONTAINER=project" >> "$GITHUB_ENV"
+            xcode_container_args=(-project "platforms/ios/App.xcodeproj")
+          else
+            echo "Neither App.xcworkspace nor App.xcodeproj exists under platforms/ios."
+            exit 1
+          fi
+          schemes=$(xcodebuild -list "${xcode_container_args[@]}")
+          printf '%s\n' "$schemes"
+          if ! printf '%s\n' "$schemes" | sed -n '/Schemes:/,$p' | grep -Eq '^[[:space:]]+EzraSmokeUITests[[:space:]]*$'; then
+            echo "EzraSmokeUITests is missing from the generated Xcode schemes."
+            exit 1
+          fi
 
       - name: Run iOS UI tests
         run: |
           mkdir -p smoke-test-output
           derived_data="$RUNNER_TEMP/ezra-ios-derived-data-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          if [[ "$IOS_XCODE_CONTAINER" == workspace ]]; then
+            xcode_container_args=(-workspace platforms/ios/App.xcworkspace)
+          elif [[ "$IOS_XCODE_CONTAINER" == project ]]; then
+            xcode_container_args=(-project platforms/ios/App.xcodeproj)
+          else
+            echo "Unexpected Xcode container type: $IOS_XCODE_CONTAINER"
+            exit 1
+          fi
           xcodebuild test \
-            -workspace platforms/ios/App.xcworkspace \
+            "${xcode_container_args[@]}" \
             -scheme EzraSmokeUITests \
             -configuration Debug \
             -destination "platform=iOS Simulator,id=$IOS_UDID" \

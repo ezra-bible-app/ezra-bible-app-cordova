@@ -92,6 +92,10 @@ module.exports = function(context) {
     if (!fs.existsSync(projectPath)) {
         throw new Error(`Generated iOS Xcode project not found: ${projectPath}`);
     }
+    const trackedTestSource = path.join(root, 'tests', 'ios', `${TEST_NAME}.swift`);
+    if (!fs.existsSync(trackedTestSource)) {
+      throw new Error(`Tracked iOS UI test source not found: ${trackedTestSource}`);
+    }
 
     const { ConfigParser } = context.requireCordovaModule('cordova-common');
     const config = new ConfigParser(path.join(root, 'config.xml'));
@@ -108,10 +112,8 @@ module.exports = function(context) {
 
     let testTarget = findNativeTarget(project, TEST_NAME);
     let testId = testTarget ? testTarget.id : null;
-    const testDirectory = path.join(platformRoot, TEST_NAME);
-    fs.mkdirSync(testDirectory, { recursive: true });
-    fs.copyFileSync(path.join(root, 'tests', 'ios', `${TEST_NAME}.swift`),
-      path.join(testDirectory, `${TEST_NAME}.swift`));
+    const testSourcePath = path.join(platformRoot, `${TEST_NAME}.swift`);
+    fs.copyFileSync(trackedTestSource, testSourcePath);
 
     if (!testId) {
         testTarget = project.addTarget(TEST_NAME, 'unit_test_bundle', TEST_NAME, TEST_BUNDLE_ID);
@@ -128,8 +130,8 @@ module.exports = function(context) {
         project.addBuildPhase([], 'PBXFrameworksBuildPhase', 'Frameworks', testId);
         project.addBuildPhase([], 'PBXResourcesBuildPhase', 'Resources', testId);
 
-        const group = project.addPbxGroup([], TEST_NAME, TEST_NAME);
-        project.addSourceFile(`${TEST_NAME}.swift`, { target: testId }, group.uuid);
+        const mainGroup = project.getFirstProject().firstProject.mainGroup;
+        project.addSourceFile(`${TEST_NAME}.swift`, { target: testId }, mainGroup);
     }
 
     const nativeTestTarget = project.pbxNativeTargetSection()[testId];

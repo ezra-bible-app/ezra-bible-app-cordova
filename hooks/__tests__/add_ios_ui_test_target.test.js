@@ -74,17 +74,40 @@ test('creates an idempotent UI-test target, app dependency and shared scheme', (
     }
     assert.equal(fs.readFileSync(path.join(root, 'platforms', 'ios', 'App.xcodeproj',
         'xcshareddata', 'xcschemes', 'EzraSmokeUITests.xcscheme'), 'utf8').includes(testId), true);
-    assert.equal(fs.existsSync(path.join(root, 'platforms', 'ios', 'EzraSmokeUITests',
+    assert.equal(fs.existsSync(path.join(root, 'platforms', 'ios',
         'EzraSmokeUITests.swift')), true);
+    const sourcePhase = testTarget.buildPhases
+        .map(phase => project.hash.project.objects.PBXSourcesBuildPhase[phase.value])
+        .find(Boolean);
+    assert.ok(sourcePhase);
+    const buildFiles = project.hash.project.objects.PBXBuildFile;
+    const fileReferences = project.hash.project.objects.PBXFileReference;
+    for (const source of sourcePhase.files) {
+        const buildFile = buildFiles[source.value];
+        const fileReference = fileReferences[buildFile.fileRef];
+        const relativeSourcePath = fileReference.path.replace(/^"|"$/g, '');
+        const sourcePath = path.resolve(root, 'platforms', 'ios', relativeSourcePath);
+        assert.equal(fs.existsSync(sourcePath), true, `Missing test source ${sourcePath}`);
+    }
 
     const firstProject = fs.readFileSync(projectPath, 'utf8');
     const trackedSource = path.join(root, 'tests', 'ios', 'EzraSmokeUITests.swift');
-    const generatedSource = path.join(root, 'platforms', 'ios', 'EzraSmokeUITests',
-        'EzraSmokeUITests.swift');
+    const generatedSource = path.join(root, 'platforms', 'ios', 'EzraSmokeUITests.swift');
     fs.appendFileSync(trackedSource, '\n// refreshed by prepare');
     addIosUiTestTarget(context);
     assert.equal(fs.readFileSync(projectPath, 'utf8'), firstProject);
     assert.equal(fs.readFileSync(generatedSource, 'utf8'), fs.readFileSync(trackedSource, 'utf8'));
+});
+
+test('fails before changing the project when the tracked Swift source is missing', (t) => {
+    const { root, projectPath, context } = fixture(t);
+    const trackedSource = path.join(root, 'tests', 'ios', 'EzraSmokeUITests.swift');
+    fs.rmSync(trackedSource);
+    const originalProject = fs.readFileSync(projectPath, 'utf8');
+
+    assert.throws(() => addIosUiTestTarget(context), /Tracked iOS UI test source not found/);
+    assert.equal(fs.readFileSync(projectPath, 'utf8'), originalProject);
+    assert.equal(fs.existsSync(path.join(root, 'platforms', 'ios', 'EzraSmokeUITests.swift')), false);
 });
 
 test('does nothing when iOS is not being prepared', () => {
