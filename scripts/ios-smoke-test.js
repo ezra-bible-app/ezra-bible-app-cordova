@@ -192,7 +192,7 @@ async function connect() {
       const response = await fetch(`${proxyUrl}/json`, { signal: AbortSignal.timeout(5000) });
       observedTargets = await response.json();
       appTarget = observedTargets.find(target =>
-        target.appId === PACKAGE && target.webSocketDebuggerUrl);
+        target.url?.startsWith('app://localhost/') && target.webSocketDebuggerUrl);
       return appTarget?.webSocketDebuggerUrl;
     }, 60000);
   } catch (error) {
