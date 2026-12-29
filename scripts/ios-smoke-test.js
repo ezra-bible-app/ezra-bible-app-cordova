@@ -183,12 +183,23 @@ class WebView {
 
 async function connect() {
   const proxyUrl = process.env.IOS_WEBKIT_PROXY_URL || webkitProxyUrl || 'http://127.0.0.1:9222';
+  let observedTargets = [];
+  let appTarget;
 
-  const url = await waitFor('the WebView DevTools target', async () => {
-    const response = await fetch(`${proxyUrl}/json`, { signal: AbortSignal.timeout(5000) });
-    const targets = await response.json();
-    return targets.find(target => target.webSocketDebuggerUrl)?.webSocketDebuggerUrl;
-  }, 60000);
+  let url;
+  try {
+    url = await waitFor(`the ${PACKAGE} WebView DevTools target`, async () => {
+      const response = await fetch(`${proxyUrl}/json`, { signal: AbortSignal.timeout(5000) });
+      observedTargets = await response.json();
+      appTarget = observedTargets.find(target =>
+        target.appId === PACKAGE && target.webSocketDebuggerUrl);
+      return appTarget?.webSocketDebuggerUrl;
+    }, 60000);
+  } catch (error) {
+    error.message += `\nInspectable targets: ${JSON.stringify(observedTargets.map(({ appId, title, url }) => ({ appId, title, url })))}`;
+    throw error;
+  }
+  console.log(`Connected inspector target: ${appTarget.appId} - ${appTarget.title}`);
 
   const socket = new WebSocket(url);
   await new Promise((resolve, reject) => {
