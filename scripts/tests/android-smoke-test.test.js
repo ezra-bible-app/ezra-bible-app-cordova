@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const vm = require('node:vm');
-const { checkTagsAndNotes, showTagsAndNotes, dismissLauncherAnr, checkPrivacyAfterRelaunch, checkChapter } = require('../android-smoke-test.js');
+const { checkTagsAndNotes, showTagsAndNotes, dismissLauncherAnr, checkPrivacyAfterRelaunch, checkChapter, checkAnnotationsAfterRelaunch } = require('../android-smoke-test.js');
 const { chapterFixture } = require('../../tests/smoke/scenarios.json');
 
 test('loads and verifies the chapter defined in the shared fixture', async () => {
@@ -33,6 +33,22 @@ test('requires privacy settings to remain saved and the dialog to stay closed af
   state.privacyVisible = false;
   state.crashReports = true;
   await assert.rejects(checkPrivacyAfterRelaunch(webView), /Privacy settings did not persist/);
+});
+
+test('rechecks the chapter and annotations after relaunch and propagates missing content', async () => {
+  const checks = [];
+  const webView = {
+    evaluate: async expression => {
+      assert.doesNotMatch(expression, /createNewTag|persistNote|db_updateTagsOnVerses/);
+    },
+    waitFor: async description => { checks.push(description); }
+  };
+  await checkAnnotationsAfterRelaunch(webView);
+  assert.deepEqual(checks, ['John 1 to be displayed', 'tags and notes to be displayed on John 1']);
+  webView.waitFor = async description => {
+    if (description === 'tags and notes to be displayed on John 1') throw new Error('annotations missing');
+  };
+  await assert.rejects(checkAnnotationsAfterRelaunch(webView), /annotations missing/);
 });
 
 function makeWebView({ missingTag = false, missingNote = false, failCreate = false } = {}) {

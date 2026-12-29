@@ -340,6 +340,11 @@ async function showTagsAndNotes(webView) {
   })()`);
 }
 
+async function checkAnnotationsAfterRelaunch(webView) {
+  await checkChapter(webView);
+  await showTagsAndNotes(webView);
+}
+
 function checkForCrashes() {
   const crashes = adb(['logcat', '-b', 'crash', '-d']);
   if (crashes.includes(PACKAGE)) throw new Error(`The app crashed:\n${crashes}`);
@@ -443,6 +448,15 @@ async function main() {
     console.log('EZRA_SMOKE_PASS annotations-visible');
 
     webView.checkExceptions();
+    await step('Checking annotations after relaunch', async () => {
+      webView.socket.close();
+      adb(['shell', 'am', 'force-stop', PACKAGE]);
+      webView = await startApp();
+      await checkAnnotationsAfterRelaunch(webView);
+    });
+    console.log('EZRA_SMOKE_PASS annotations-relaunch');
+
+    webView.checkExceptions();
     checkForCrashes();
     console.log('\nSmoke test passed.');
   } finally {
@@ -458,4 +472,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { checkTagsAndNotes, showTagsAndNotes, dismissLauncherAnr, checkPrivacyAfterRelaunch, checkChapter };
+module.exports = { checkTagsAndNotes, showTagsAndNotes, dismissLauncherAnr, checkPrivacyAfterRelaunch, checkChapter, checkAnnotationsAfterRelaunch };

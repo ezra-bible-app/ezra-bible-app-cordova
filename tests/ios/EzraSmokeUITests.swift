@@ -143,6 +143,36 @@ final class EzraSmokeUITests: XCTestCase {
         let repositoryPrompt = webView.staticTexts.matching(
             NSPredicate(format: "label CONTAINS[c] %@", "Select at least one of the following SWORD repositories")
         ).firstMatch
-        XCTAssertTrue(repositoryPrompt.waitForExistence(timeout: 60), "Module repository selection did not appear")
+        guard repositoryPrompt.waitForExistence(timeout: 60) else {
+            XCTFail("Module repository selection did not appear")
+            return
+        }
+
+        let crossWire = webView.switches.matching(
+            NSPredicate(format: "label MATCHES %@", "CrossWire \\([0-9]+\\)")
+        ).firstMatch
+        guard crossWire.waitForExistence(timeout: 120), crossWire.isHittable else {
+            XCTFail("CrossWire repository switch was not accessible")
+            return
+        }
+        if (crossWire.value as? String) != "1" {
+            crossWire.tap()
+        }
+        let repositorySelected = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", "1"), object: crossWire
+        )
+        guard XCTWaiter.wait(for: [repositorySelected], timeout: 15) == .completed else {
+            XCTFail("CrossWire repository was not selected")
+            return
+        }
+        guard next.isHittable else {
+            XCTFail("Module assistant Next control was not hittable on the repository page")
+            return
+        }
+        next.tap()
+        let modulePrompt = webView.staticTexts.matching(
+            NSPredicate(format: "label BEGINSWITH[c] %@ AND label CONTAINS[c] %@", "Please choose", "to install")
+        ).firstMatch
+        XCTAssertTrue(modulePrompt.waitForExistence(timeout: 60), "Module selection did not appear")
     }
 }

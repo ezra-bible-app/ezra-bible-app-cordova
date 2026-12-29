@@ -97,7 +97,9 @@ on macOS.
 - The module language prompt can appear while repository data is still loading;
   wait for a usable language control before advancing. Assistant language,
   repository and module checkboxes use shadow DOM, so inspect a Simulator
-  hierarchy after loading before relying on their XCTest roles or labels.
+  hierarchy after loading before relying on their XCTest roles or labels. A
+  successful run exposed CrossWire as a `Switch` labeled `CrossWire (59)`
+  (the count may change) and the navigation control as a `Next` menu item.
 - Keep the XCTest/hook/app contract in tracked sources: put test steps in the
   Swift test, PBX target and scheme wiring in the `after_prepare` hook, and any
   app accessibility identifiers or readiness state in the shared app sources
