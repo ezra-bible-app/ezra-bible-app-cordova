@@ -41,7 +41,7 @@ final class EzraSmokeUITests: XCTestCase {
         }
         XCTAssertEqual(app.state, .runningForeground, "App left the foreground during startup")
 
-        let crashReports = webView.checkBoxes["Send error reports"].firstMatch
+        let crashReports = webView.switches["Send error reports"].firstMatch
         guard crashReports.waitForExistence(timeout: 15) else {
             XCTFail("Error reporting checkbox was not accessible")
             return
@@ -65,7 +65,7 @@ final class EzraSmokeUITests: XCTestCase {
             return
         }
 
-        let confirm = webView.buttons["OK"].firstMatch
+        let confirm = webView.buttons["Ok"].firstMatch
         for _ in 0..<4 where !confirm.isHittable {
             webView.swipeUp()
         }
