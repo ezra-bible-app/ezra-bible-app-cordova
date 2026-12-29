@@ -14,6 +14,7 @@ const outputDir = path.join(root, 'smoke-test-output');
 let udid;
 let proxy;
 let proxyLog;
+let webkitProxyUrl;
 
 function findAppBundle(requested) {
   if (requested) {
@@ -181,7 +182,7 @@ class WebView {
 }
 
 async function connect() {
-  const proxyUrl = process.env.IOS_WEBKIT_PROXY_URL || 'http://127.0.0.1:9222';
+  const proxyUrl = process.env.IOS_WEBKIT_PROXY_URL || webkitProxyUrl || 'http://127.0.0.1:9222';
 
   const url = await waitFor('the WebView DevTools target', async () => {
     const response = await fetch(`${proxyUrl}/json`, { signal: AbortSignal.timeout(5000) });
@@ -207,22 +208,46 @@ async function startProxy() {
   proxy = spawn('ios_webkit_debug_proxy',
     ['-d'],
     { stdio: ['ignore', proxyLog, proxyLog] });
+  let spawnError;
   proxy.once('error', error => {
+    spawnError = error;
     fs.appendFileSync(path.join(outputDir, 'webkit-debug-proxy.log'), `${error.stack}\n`);
   });
-  await waitFor('the WebKit debug proxy', async () => {
-    try {
-      const response = await fetch('http://127.0.0.1:9222/json',
-        { signal: AbortSignal.timeout(5000) });
-      return response.ok;
-    } catch (_) {
-      return false;
-    }
-  }, 30000);
+  try {
+    await waitFor('the WebKit debug proxy', async () => {
+      if (spawnError) throw fatal(`Could not start ios_webkit_debug_proxy: ${spawnError.message}`);
+      if (proxy.exitCode !== null) {
+        throw fatal(`ios_webkit_debug_proxy exited with code ${proxy.exitCode}`);
+      }
+
+      try {
+        const response = await fetch('http://127.0.0.1:9221/json',
+          { signal: AbortSignal.timeout(5000) });
+        if (!response.ok) return false;
+        const devices = await response.json();
+        const simulator = devices.find(device => device.deviceId === 'SIMULATOR');
+        if (!simulator?.url) return false;
+
+        const endpoint = simulator.url.startsWith('http')
+          ? simulator.url
+          : `http://${simulator.url}`;
+        const pagesResponse = await fetch(`${endpoint}/json`,
+          { signal: AbortSignal.timeout(5000) });
+        if (!pagesResponse.ok) return false;
+        webkitProxyUrl = endpoint;
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }, 30000);
+  } catch (error) {
+    const log = fs.readFileSync(path.join(outputDir, 'webkit-debug-proxy.log'), 'utf8');
+    if (log) error.message += `\nWebKit debug proxy log:\n${log}`;
+    throw error;
+  }
 }
 
 async function startApp() {
-  simctl(['launch', udid, PACKAGE], { timeout: 120000 });
   const webView = await connect();
 
   await webView.waitFor('startup to complete',
@@ -406,8 +431,9 @@ async function main() {
       simctl(['uninstall', udid, PACKAGE]);
       simctl(['install', udid, app], { timeout: 300000 });
     });
+    await step('Launching the app', () => simctl(['launch', udid, PACKAGE], { timeout: 120000 }));
     await startProxy();
-    const webView = await step('Starting the app', startApp);
+    const webView = await step('Connecting to the app', startApp);
     await step('Confirming the privacy options', () => confirmPrivacyOptions(webView));
     await step('Installing the KJV from CrossWire', () => installKjv(webView));
     await step('Opening John 1', () => checkChapter(webView));
