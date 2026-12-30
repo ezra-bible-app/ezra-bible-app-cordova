@@ -344,15 +344,14 @@ final class EzraSmokeUITests: XCTestCase {
             return
         }
         tagPanelButton.tap()
-        let tagGroups = webView.links["Tag groups"].firstMatch
+        let tagPanel = webView.otherElements["complementary"].firstMatch
+        let tagGroups = tagPanel.buttons["Tag groups"].firstMatch
         guard tagGroups.waitForExistence(timeout: 30), tagGroups.isHittable else {
             XCTFail("Tag panel did not open")
             return
         }
 
-        let newTag = webView.descendants(matching: .any).matching(
-            NSPredicate(format: "label == %@", "New tag")
-        ).firstMatch
+        let newTag = tagPanel.buttons["+"].firstMatch
         guard newTag.waitForExistence(timeout: 30), newTag.isHittable else {
             XCTFail("New tag control was not accessible")
             return

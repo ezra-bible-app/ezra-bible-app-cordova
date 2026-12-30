@@ -105,6 +105,9 @@ on macOS.
   SWORD markup. In the observed KJV John 1:1, the opening text is split into
   `In`, `the beginning`, `was`, and `the Word`; a single-node sentence query
   timed out even though the full verse was visible in the screenshot.
+- In the observed iOS tag panel, `Tag groups` is exposed as a `Button`, not a
+  `Link`. The new-tag control contains a `+` button inside the `complementary`
+  panel; its `New tag` HTML title was not present as an accessibility label.
 - Keep the XCTest/hook/app contract in tracked sources: put test steps in the
   Swift test, PBX target and scheme wiring in the `after_prepare` hook, and any
   app accessibility identifiers or readiness state in the shared app sources
