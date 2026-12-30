@@ -171,13 +171,15 @@ function findOrCreateSimulator(options) {
     const { devicetypes, runtimes } = JSON.parse(simctl('list', '-j', 'devicetypes', 'runtimes'));
     const type = devicetypes.find(candidate => candidate.name === options.device);
     if (!type) throw new Error(`Unknown device "${options.device}", see: xcrun simctl list devicetypes`);
-    const candidates = runtimes
+    const versionOrder = (a, b) => a.version.localeCompare(b.version, undefined, { numeric: true });
+    const supported = runtimes
         .filter(candidate => candidate.isAvailable && candidate.platform === 'iOS' &&
-            (!options.runtime || candidate.version === options.runtime) &&
-            candidate.supportedDeviceTypes.some(supported => supported.identifier === type.identifier))
-        .sort((a, b) => a.version.localeCompare(b.version, undefined, { numeric: true }));
-    // XCTest queries on the module catalog are extremely slow on iOS 27.
-    const runtime = candidates.filter(candidate => parseInt(candidate.version, 10) < 27).pop() || candidates.pop();
+            candidate.supportedDeviceTypes.some(deviceType => deviceType.identifier === type.identifier))
+        .sort(versionOrder);
+    // XCTest loses the module assistant's accessibility tree on iOS 27.
+    const installRuntime = supported.filter(candidate => parseInt(candidate.version, 10) < 27).pop();
+    const runtime = options.runtime ? supported.find(candidate => candidate.version === options.runtime) :
+        installRuntime || supported[supported.length - 1];
     if (!runtime) throw new Error(`No iOS runtime ${options.runtime || ''} available for ${options.device}`);
 
     const name = `Ezra screenshots ${options.device} ${runtime.version} ${options.translation}`;
@@ -191,7 +193,8 @@ function findOrCreateSimulator(options) {
     udid = udid || simctl('create', name, type.identifier, runtime.identifier);
     console.log(`Using Simulator "${name}" (${udid})`);
     simctl('bootstatus', udid, '-b');
-    return udid;
+    const needsHelper = parseInt(runtime.version, 10) >= 27 && installRuntime;
+    return { udid, installRuntime: needsHelper ? installRuntime.version : null };
 }
 
 function xcodebuild(context, action, extraArgs = [], env = {}, logName = action) {
@@ -255,6 +258,42 @@ function writeTab(udid, options, bookTitle) {
     });
 }
 
+function hasBooks(database) {
+    const result = spawnSync('sqlite3', ['-readonly', database, "SELECT id FROM BibleBooks WHERE shortTitle = 'Gen';"],
+        { encoding: 'utf8' });
+    return result.status === 0 && result.stdout.trim() !== '';
+}
+
+// The app only copies its template if the file is missing, so an empty or partial one stays broken.
+function ensureDatabase(udid) {
+    const database = path.join(dataDirectory(udid), 'ezra.sqlite');
+    if (fs.existsSync(database) && hasBooks(database)) return;
+    const app = simctl('get_app_container', udid, BUNDLE_ID, 'app');
+    fs.mkdirSync(path.dirname(database), { recursive: true });
+    for (const suffix of ['-journal', '-wal', '-shm']) fs.rmSync(database + suffix, { force: true });
+    fs.copyFileSync(path.join(app, 'www', 'nodejs-project', 'ezra.sqlite'), database);
+}
+
+function prepareModule(context, options, parameters, settings) {
+    const { udid } = context;
+    const marker = () => path.join(dataDirectory(udid), `screenshot-module-${options.translation}`);
+    installApp(context);
+    ensureDatabase(udid);
+    if (fs.existsSync(marker())) return;
+
+    if (context.installRuntime) {
+        const helper = findOrCreateSimulator({ ...options, runtime: context.installRuntime, reset: false });
+        prepareModule({ ...context, ...helper }, options, parameters, settings);
+        fs.cpSync(path.join(dataDirectory(helper.udid), '.sword'), path.join(dataDirectory(udid), '.sword'),
+            { recursive: true });
+    } else {
+        console.log(`Installing ${options.translation}, this is only needed once per Simulator ...`);
+        updateConfig(udid, { ...settings, appLocale: 'en' });
+        runTest(context, 'testInstallModule', parameters);
+    }
+    fs.writeFileSync(marker(), '');
+}
+
 function capture(context, options) {
     const { udid } = context;
     const settings = {
@@ -272,14 +311,7 @@ function capture(context, options) {
         tagPanel: false
     };
 
-    installApp(context);
-    const marker = () => path.join(dataDirectory(udid), `screenshot-module-${options.translation}`);
-    if (!fs.existsSync(marker())) {
-        console.log(`Installing ${options.translation}, this is only needed once per Simulator ...`);
-        updateConfig(udid, { ...settings, appLocale: 'en' });
-        runTest(context, 'testInstallModule', parameters);
-        fs.writeFileSync(marker(), '');
-    }
+    prepareModule(context, options, parameters, settings);
 
     updateConfig(udid, {
         ...settings,
@@ -296,7 +328,6 @@ function capture(context, options) {
     if (!sqlite(`SELECT id FROM BibleBooks WHERE shortTitle = ${sqlString(book)};`)) {
         throw new Error(`Unknown book "${book}"`);
     }
-    sqlite(buildSeedSql(options.passage, [], [], []));
     writeTab(udid, options);
     simctl('ui', udid, 'appearance', options.theme);
     runTest(context, 'testRenderPassage', parameters);
@@ -348,11 +379,11 @@ function main(argv) {
         throw new Error('No prepared iOS project, run: ./build.sh -p ios');
     }
 
-    const udid = findOrCreateSimulator(options);
+    const simulator = findOrCreateSimulator(options);
     const context = {
-        udid,
+        ...simulator,
         // Not in the temp folder: Xcode's product symlinks break below /private.
-        derivedData: path.join(ROOT, 'smoke-test-output', 'screenshots', 'derived-data', udid),
+        derivedData: path.join(ROOT, 'smoke-test-output', 'screenshots', 'derived-data', simulator.udid),
         logDirectory: path.join(ROOT, 'smoke-test-output', 'screenshots', 'logs'),
         workDirectory: fs.mkdtempSync(path.join(os.tmpdir(), 'ezra-screenshot-'))
     };

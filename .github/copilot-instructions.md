@@ -127,7 +127,10 @@ on macOS.
   `platforms/ios/build`, which breaks below `/private`.
 - `scripts/ios/screenshot.js` (`npm run screenshot:ios`) seeds tags into a
   dedicated Simulator; it depends on the app's `config.json`, `html-cache.json`
-  and database formats.
+  and database formats. For iOS 27 it installs the translation on an older
+  Simulator and copies `.sword`, as XCTest loses the module assistant there.
+- Running `sqlite3` on a missing `ezra.sqlite` creates an empty file. The app
+  then skips copying its template and ends up with only 21 `BibleBooks`.
 - WebKit may expose one verse as multiple `StaticText` elements because of
   SWORD markup. In the observed KJV John 1:1, the opening text is split into
   `In`, `the beginning`, `was`, and `the Word`; a single-node sentence query
