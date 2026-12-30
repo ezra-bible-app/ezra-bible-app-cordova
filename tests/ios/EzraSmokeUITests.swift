@@ -274,6 +274,28 @@ final class EzraSmokeUITests: XCTestCase {
         for _ in 0..<8 where !john.isHittable {
             webView.swipeUp()
         }
-        XCTAssertTrue(john.isHittable, "John was not hittable in the book selection menu")
+        guard john.isHittable else {
+            XCTFail("John was not hittable in the book selection menu")
+            return
+        }
+        john.tap()
+        let chapterOne = webView.links["1"].firstMatch
+        guard chapterOne.waitForExistence(timeout: 60) else {
+            XCTFail("John chapter selection did not appear")
+            return
+        }
+        guard chapterOne.isHittable else {
+            XCTFail("John chapter 1 was not hittable")
+            return
+        }
+        chapterOne.tap()
+        let verseText = webView.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS[c] %@", "In the beginning was the Word")
+        ).firstMatch
+        guard verseText.waitForExistence(timeout: 120) else {
+            XCTFail("John 1:1 did not render in KJV")
+            return
+        }
+        XCTAssertTrue(verseText.isHittable, "John 1:1 was not visible")
     }
 }
