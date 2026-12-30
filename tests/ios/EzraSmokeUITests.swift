@@ -385,5 +385,28 @@ final class EzraSmokeUITests: XCTestCase {
             XCTFail("Created fixture tag did not appear in the tag panel")
             return
         }
+
+        guard fixtureTag.verses.contains(1) else {
+            XCTFail("First fixture tag does not include John 1:1")
+            return
+        }
+        let verseStart = webView.staticTexts.matching(identifier: "In").allElementsBoundByIndex.first { candidate in
+            candidate.isHittable && abs(candidate.frame.midY - verseReference.frame.midY) <= verseReference.frame.height
+        }
+        guard let verseStart = verseStart else {
+            XCTFail("John 1:1 text was not accessible for selection")
+            return
+        }
+        verseStart.press(forDuration: 1.0)
+        guard createdTag.isHittable else {
+            XCTFail("Fixture tag was not accessible after selecting John 1:1")
+            return
+        }
+        createdTag.tap()
+        let assignedCount = tagPanel.buttons["(1 | 1)"].firstMatch
+        guard assignedCount.waitForExistence(timeout: 60), assignedCount.isHittable else {
+            XCTFail("Fixture tag was not assigned to John 1:1")
+            return
+        }
     }
 }
