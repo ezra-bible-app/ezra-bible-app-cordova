@@ -5,6 +5,7 @@ const xcode = require('xcode');
 const APP_NAME = 'App';
 const TEST_NAME = 'EzraSmokeUITests';
 const FIXTURE_NAME = 'EzraSmokeScenarios.json';
+const SOURCE_NAMES = [TEST_NAME, 'EzraTestSupport', 'EzraScreenshotUITests'].map(name => `${name}.swift`);
 const TEST_BUNDLE_ID = 'net.ezrabibleapp.cordova.uitests';
 const UI_TEST_PRODUCT_TYPE = 'com.apple.product-type.bundle.ui-testing';
 
@@ -93,9 +94,11 @@ module.exports = function(context) {
     if (!fs.existsSync(projectPath)) {
         throw new Error(`Generated iOS Xcode project not found: ${projectPath}`);
     }
-    const trackedTestSource = path.join(root, 'tests', 'ios', `${TEST_NAME}.swift`);
-    if (!fs.existsSync(trackedTestSource)) {
-      throw new Error(`Tracked iOS UI test source not found: ${trackedTestSource}`);
+    const trackedSources = SOURCE_NAMES.map(name => path.join(root, 'tests', 'ios', name));
+    for (const source of trackedSources) {
+      if (!fs.existsSync(source)) {
+        throw new Error(`Tracked iOS UI test source not found: ${source}`);
+      }
     }
     const trackedFixture = path.join(root, 'tests', 'scenarios.json');
     if (!fs.existsSync(trackedFixture)) {
@@ -120,8 +123,9 @@ module.exports = function(context) {
 
     let testTarget = findNativeTarget(project, TEST_NAME);
     let testId = testTarget ? testTarget.id : null;
-    const testSourcePath = path.join(platformRoot, `${TEST_NAME}.swift`);
-    fs.copyFileSync(trackedTestSource, testSourcePath);
+    for (const source of trackedSources) {
+        fs.copyFileSync(source, path.join(platformRoot, path.basename(source)));
+    }
     fs.copyFileSync(trackedFixture, path.join(platformRoot, FIXTURE_NAME));
 
     if (!testId) {
@@ -135,9 +139,12 @@ module.exports = function(context) {
         project.addBuildPhase([], 'PBXSourcesBuildPhase', 'Sources', testId);
         project.addBuildPhase([], 'PBXFrameworksBuildPhase', 'Frameworks', testId);
         project.addBuildPhase([], 'PBXResourcesBuildPhase', 'Resources', testId);
+    }
 
-        const mainGroup = project.getFirstProject().firstProject.mainGroup;
-        project.addSourceFile(`${TEST_NAME}.swift`, { target: testId }, mainGroup);
+    for (const name of SOURCE_NAMES) {
+        if (!project.hasFile(name)) {
+            project.addSourceFile(name, { target: testId }, project.getFirstProject().firstProject.mainGroup);
+        }
     }
 
       if (!project.hasFile(FIXTURE_NAME)) {

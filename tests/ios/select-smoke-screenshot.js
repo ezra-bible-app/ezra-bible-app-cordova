@@ -3,9 +3,9 @@ const path = require('path');
 
 const preferredTests = ['testFirstLaunchReachesPrivacyOptions', 'testCordovaWebViewLaunches'];
 
-function selectScreenshot(manifest, directory) {
+function selectScreenshot(manifest, directory, testNames = preferredTests) {
   if (!Array.isArray(manifest)) throw new Error('Invalid attachment manifest');
-  for (const testName of preferredTests) {
+  for (const testName of testNames) {
     const matches = manifest.filter(test =>
       typeof test.testIdentifier === 'string' &&
       new RegExp(`(?:^|/)${testName}\\(\\)$`).test(test.testIdentifier));

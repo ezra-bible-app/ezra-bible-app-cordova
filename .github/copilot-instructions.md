@@ -120,6 +120,14 @@ on macOS.
   slow after the full language catalog appeared and the WebView subtree
   disappeared after choosing English. The same flow progressed on iOS 26.2;
   retain the result bundle and try that runtime when diagnosing this symptom.
+- iOS 26.5 labels jQuery UI dialogs `..., web dialogue`, 26.2 `..., web dialog`;
+  match on the prefix.
+- Keep `-derivedDataPath` outside `/tmp` and `$TMPDIR` when installing the built
+  app with `simctl`: the app product is a relative symlink into
+  `platforms/ios/build`, which breaks below `/private`.
+- `scripts/ios/screenshot.js` (`npm run screenshot:ios`) seeds tags into a
+  dedicated Simulator; it depends on the app's `config.json`, `html-cache.json`
+  and database formats.
 - WebKit may expose one verse as multiple `StaticText` elements because of
   SWORD markup. In the observed KJV John 1:1, the opening text is split into
   `In`, `the beginning`, `was`, and `the Word`; a single-node sentence query

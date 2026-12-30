@@ -1,0 +1,50 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const {
+    parseOptions, parseRenderedChapter, parseBookTitle, buildSeedSql
+} = require('../../../scripts/ios/screenshot');
+
+const locales = ['en', 'de'];
+const args = ['--passage', 'John.3', '--tags', 'Love,Salvation',
+    '--assign', 'Love:John.3.16;Salvation:John.3.16,John.3.17'];
+
+test('parses passage, tags and assignments', () => {
+    const options = parseOptions(args, locales);
+    assert.deepEqual(options.tags, ['Love', 'Salvation']);
+    assert.deepEqual(options.assignments, [
+        { tag: 'Love', verse: 16 }, { tag: 'Salvation', verse: 16 }, { tag: 'Salvation', verse: 17 }
+    ]);
+    assert.equal(options.scrollTo, 16);
+});
+
+test('rejects invalid options', () => {
+    const invalid = [
+        [],
+        ['--passage', 'John'],
+        ['--passage', 'John.3', '--assign', 'Love:John.4.1'],
+        ['--passage', 'John.3', '--tags', 'Love', '--assign', 'Hope:John.3.1'],
+        ['--passage', 'John.3', '--locale', 'xx'],
+        ['--passage', 'John.3', '--translation', 'KJV; rm'],
+        ['--passage', 'John.3', '--theme', 'blue']
+    ];
+    for (const argv of invalid) assert.throws(() => parseOptions(argv, locales), Error, argv.join(' '));
+});
+
+test('reads verses and book titles from the app cache', () => {
+    const html = '<div class="verse-box" abs-verse-nr="91" verse-bible-book-short="John">' +
+        '<a class="nav" name="verse-list-tabs-1-1 John 3:16"></a>' +
+        '<div class="verse-reference-content">3,16</div></div>';
+    assert.deepEqual(parseRenderedChapter(html, 'John', 3), [{ verse: 16, absolute: 91, label: '3,16' }]);
+    assert.deepEqual(parseBookTitle('<a href="John" book-name="John">Johannes</a>', 'John'),
+        { title: 'Johannes', reference: 'John' });
+});
+
+test('escapes tag titles and shares one reference per verse', () => {
+    const passage = { book: 'John', chapter: 3 };
+    const sql = buildSeedSql(passage, ["God's love", 'Salvation'],
+        [{ tag: "God's love", verse: 16 }, { tag: 'Salvation', verse: 16 }],
+        [{ verse: 16, absolute: 91 }]);
+    assert.match(sql, /'God''s love'/);
+    assert.equal(sql.match(/INSERT INTO VerseReferences/g).length, 1);
+    assert.throws(() => buildSeedSql(passage, ['Love'], [{ tag: 'Love', verse: 99 }], []), /does not exist/);
+});

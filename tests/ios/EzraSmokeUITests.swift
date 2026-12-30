@@ -125,17 +125,7 @@ final class EzraSmokeUITests: XCTestCase {
                 XCTFail("John 1:\(verse) reference was not found")
                 return false
             }
-            for _ in 0..<8 {
-                let position = (reference.frame.midY - webView.frame.minY) / webView.frame.height
-                if position >= 0.12 && position <= 0.48 { break }
-                let startY: CGFloat = position < 0.12 ? 0.40 : 0.65
-                let endY: CGFloat = position < 0.12 ? 0.65 : 0.40
-                webView.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: startY)).press(
-                    forDuration: 0.1,
-                    thenDragTo: webView.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: endY)),
-                    withVelocity: .slow, thenHoldForDuration: 0.1
-                )
-            }
+            scrollIntoBand(reference, in: webView, band: 0.12...0.48)
             guard let verseStart = webView.staticTexts.matching(identifier: fragment).allElementsBoundByIndex.first(where: { candidate in
                 candidate.isHittable && candidate.frame.midY >= reference.frame.minY &&
                     candidate.frame.midY < nextReference.frame.minY
@@ -348,17 +338,7 @@ final class EzraSmokeUITests: XCTestCase {
                 XCTFail("John 1:\(verse) boundaries were not found")
                 return false
             }
-            for _ in 0..<8 {
-                let position = (reference.frame.midY - webView.frame.minY) / webView.frame.height
-                if position >= 0.12 && position <= 0.42 { break }
-                let startY: CGFloat = position < 0.12 ? 0.40 : 0.65
-                let endY: CGFloat = position < 0.12 ? 0.65 : 0.40
-                webView.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: startY)).press(
-                    forDuration: 0.1,
-                    thenDragTo: webView.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: endY)),
-                    withVelocity: .slow, thenHoldForDuration: 0.1
-                )
-            }
+            scrollIntoBand(reference, in: webView, band: 0.12...0.42)
             let top = reference.frame.minY
             let bottom = nextReference.frame.minY
             let expected = annotations.tags.filter { $0.verses.contains(verse) }.map { $0.title } +
@@ -451,156 +431,7 @@ final class EzraSmokeUITests: XCTestCase {
             return
         }
         addTranslations.tap()
-        let languagePrompt = webView.staticTexts.matching(
-            NSPredicate(format: "label CONTAINS[c] %@", "Please choose at least one of the following languages")
-        ).firstMatch
-        guard languagePrompt.waitForExistence(timeout: 30) else {
-            XCTFail("Module language selection did not appear")
-            return
-        }
-
-        let english = webView.switches.matching(
-            NSPredicate(format: "label BEGINSWITH[c] %@", "English")
-        ).firstMatch
-        guard english.waitForExistence(timeout: 300) else {
-            XCTFail("English was not available after the repository catalog update")
-            return
-        }
-        for _ in 0..<4 where !english.isHittable {
-            webView.swipeUp()
-        }
-        guard english.isHittable else {
-            XCTFail("English language switch was not hittable")
-            return
-        }
-        if (english.value as? String) != "1" {
-            english.tap()
-        }
-        let selected = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "value == %@", "1"), object: english
-        )
-        guard XCTWaiter.wait(for: [selected], timeout: 15) == .completed else {
-            XCTFail("English language was not selected")
-            return
-        }
-
-        let next = webView.menuItems["Next"].firstMatch
-        guard next.waitForExistence(timeout: 15), next.isHittable else {
-            XCTFail("Module assistant Next control was not hittable")
-            return
-        }
-        next.tap()
-        let repositoryPrompt = webView.staticTexts.matching(
-            NSPredicate(format: "label CONTAINS[c] %@", "Select at least one of the following SWORD repositories")
-        ).firstMatch
-        guard repositoryPrompt.waitForExistence(timeout: 60) else {
-            XCTFail("Module repository selection did not appear")
-            return
-        }
-
-        let crossWire = webView.switches.matching(
-            NSPredicate(format: "label MATCHES %@", "CrossWire \\([0-9]+\\)")
-        ).firstMatch
-        guard crossWire.waitForExistence(timeout: 120), crossWire.isHittable else {
-            XCTFail("CrossWire repository switch was not accessible")
-            return
-        }
-        if (crossWire.value as? String) != "1" {
-            crossWire.tap()
-        }
-        let repositorySelected = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "value == %@", "1"), object: crossWire
-        )
-        guard XCTWaiter.wait(for: [repositorySelected], timeout: 15) == .completed else {
-            XCTFail("CrossWire repository was not selected")
-            return
-        }
-        guard next.isHittable else {
-            XCTFail("Module assistant Next control was not hittable on the repository page")
-            return
-        }
-        next.tap()
-        let modulePrompt = webView.staticTexts.matching(
-            NSPredicate(format: "label BEGINSWITH[c] %@ AND label CONTAINS[c] %@", "Please choose", "to install")
-        ).firstMatch
-        guard modulePrompt.waitForExistence(timeout: 60) else {
-            XCTFail("Module selection did not appear")
-            return
-        }
-
-        let filter = webView.textFields.matching(
-            NSPredicate(format: "placeholderValue == %@", "Filter...")
-        ).firstMatch
-        guard filter.waitForExistence(timeout: 60), filter.isHittable else {
-            XCTFail("Module filter was not accessible")
-            return
-        }
-        filter.tap()
-        filter.typeText("[KJV]")
-
-        let kjv = webView.switches.matching(
-            NSPredicate(format: "label ENDSWITH %@", "[KJV]")
-        ).firstMatch
-        guard kjv.waitForExistence(timeout: 60), kjv.isHittable else {
-            XCTFail("KJV module switch was not accessible after filtering")
-            return
-        }
-        if (kjv.value as? String) != "1" {
-            kjv.tap()
-        }
-        let moduleSelected = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "value == %@", "1"), object: kjv
-        )
-        guard XCTWaiter.wait(for: [moduleSelected], timeout: 15) == .completed else {
-            XCTFail("KJV module was not selected")
-            return
-        }
-        guard next.isHittable else {
-            XCTFail("Module assistant Next control was not hittable on the module page")
-            return
-        }
-        next.tap()
-        let installationHeading = webView.staticTexts.matching(
-            NSPredicate(format: "label BEGINSWITH[c] %@", "Installing selected")
-        ).firstMatch
-        guard installationHeading.waitForExistence(timeout: 60) else {
-            XCTFail("Module installation did not start")
-            return
-        }
-        let installed = webView.staticTexts["done"].firstMatch
-        guard installed.waitForExistence(timeout: 360) else {
-            XCTFail("KJV installation did not report success")
-            return
-        }
-
-        let assistantDialog = webView.otherElements["Configure Bible Translations, web dialog"].firstMatch
-        let closeControl = assistantDialog.buttons["\u{f410}"].firstMatch
-        let installationComplete = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == YES AND hittable == YES"), object: closeControl
-        )
-        guard XCTWaiter.wait(for: [installationComplete], timeout: 360) == .completed else {
-            XCTFail("Module assistant did not unlock after installation")
-            return
-        }
-
-        let finish = webView.menuItems["Finish"].firstMatch
-        guard finish.waitForExistence(timeout: 30) else {
-            XCTFail("Module assistant Finish control did not appear")
-            return
-        }
-        let finishReady = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "enabled == YES AND hittable == YES"), object: finish
-        )
-        guard XCTWaiter.wait(for: [finishReady], timeout: 360) == .completed else {
-            XCTFail("Module assistant did not finish installing modules")
-            return
-        }
-        finish.tap()
-        let assistantClosed = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == NO"), object: installationHeading
-        )
-        guard XCTWaiter.wait(for: [assistantClosed], timeout: 60) == .completed else {
-            XCTFail("Module assistant did not close after finishing installation")
+        guard installModule("KJV", language: "English", in: webView) else {
             return
         }
         let currentTranslation = webView.otherElements["KJV"].firstMatch

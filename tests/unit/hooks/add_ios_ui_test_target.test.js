@@ -23,8 +23,9 @@ function fixture(t) {
         fs.readFileSync(templateProject, 'utf8').replaceAll('__PROJECT_NAME__', 'App'));
     const testSourceDirectory = path.join(root, 'tests', 'ios');
     fs.mkdirSync(testSourceDirectory, { recursive: true });
-    fs.copyFileSync(path.resolve(__dirname, '../../ios/EzraSmokeUITests.swift'),
-        path.join(testSourceDirectory, 'EzraSmokeUITests.swift'));
+    for (const name of ['EzraSmokeUITests.swift', 'EzraTestSupport.swift', 'EzraScreenshotUITests.swift']) {
+        fs.copyFileSync(path.resolve(__dirname, '../../ios', name), path.join(testSourceDirectory, name));
+    }
     fs.copyFileSync(path.resolve(__dirname, '../../scenarios.json'),
         path.join(root, 'tests', 'scenarios.json'));
     fs.writeFileSync(path.join(root, 'config.xml'), `<?xml version="1.0"?>

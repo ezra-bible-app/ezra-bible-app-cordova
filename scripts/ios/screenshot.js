@@ -1,0 +1,385 @@
+#!/usr/bin/env node
+const { execFileSync, spawnSync } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { parseArgs } = require('util');
+const { selectScreenshot } = require('../../tests/ios/select-smoke-screenshot');
+
+const ROOT = path.resolve(__dirname, '../..');
+const BUNDLE_ID = 'net.ezrabibleapp.cordova';
+const SCHEME = 'EzraSmokeUITests';
+const TEST_CLASS = `${SCHEME}/EzraScreenshotUITests`;
+
+const USAGE = `Usage: npm run screenshot:ios -- --passage John.3 [options]
+  --tags "Love,Salvation"
+  --assign "Love:John.3.16;Salvation:John.3.16,John.3.17"
+  --device "iPhone 17"          Simulator device type
+  --runtime 26.2                iOS version (default: newest below 27)
+  --locale en                   App language
+  --translation KJV             CrossWire SWORD module
+  --translation-language English  Language of the module in the module assistant
+  --theme light|dark
+  --status-bar clean|default
+  --tag-panel                   Show the tag panel
+  --scroll-to John.3.16         Default: first assigned verse
+  --output <file.png>
+  --skip-build                  Reuse the previous build
+  --reset                       Recreate the Simulator`;
+
+function parseReference(reference, parts) {
+    const match = /^([1-3]?[A-Za-z]+)\.([1-9]\d{0,2})(?:\.([1-9]\d{0,2}))?$/.exec(reference);
+    if (!match || (match[3] !== undefined) !== (parts === 3)) {
+        throw new Error(`Invalid OSIS reference "${reference}", expected e.g. ${parts === 3 ? 'John.3.16' : 'John.3'}`);
+    }
+    return { book: match[1], chapter: Number(match[2]), verse: match[3] && Number(match[3]) };
+}
+
+function parseOptions(argv, availableLocales) {
+    const string = fallback => ({ type: 'string', ...(fallback !== undefined && { default: fallback }) });
+    const { values } = parseArgs({
+        args: argv,
+        options: {
+            passage: string(), tags: string(''), assign: string(''), device: string('iPhone 17'), runtime: string(),
+            locale: string('en'), translation: string('KJV'), 'translation-language': string('English'),
+            theme: string('light'), 'status-bar': string('clean'), 'scroll-to': string(), output: string(),
+            'tag-panel': { type: 'boolean', default: false }, 'skip-build': { type: 'boolean', default: false },
+            reset: { type: 'boolean', default: false }, help: { type: 'boolean', default: false }
+        }
+    });
+    if (values.help) return { help: true };
+    if (!values.passage) throw new Error('--passage is required');
+
+    const passage = parseReference(values.passage, 2);
+    const inPassage = text => {
+        const reference = parseReference(text, 3);
+        if (reference.book !== passage.book || reference.chapter !== passage.chapter) {
+            throw new Error(`${text} is not part of ${values.passage}`);
+        }
+        return reference.verse;
+    };
+    const list = (text, separator) => text.split(separator).map(item => item.trim()).filter(Boolean);
+
+    const assignments = [];
+    for (const entry of list(values.assign, ';')) {
+        const separator = entry.lastIndexOf(':');
+        const tag = entry.slice(0, separator).trim();
+        if (separator < 0 || !tag) throw new Error(`Invalid assignment "${entry}", expected Tag:John.3.16`);
+        for (const reference of list(entry.slice(separator + 1), ',')) {
+            assignments.push({ tag, verse: inPassage(reference) });
+        }
+    }
+    const listedTags = list(values.tags, ',');
+    const unknown = listedTags.length && assignments.find(({ tag }) => !listedTags.includes(tag));
+    if (unknown) throw new Error(`Assigned tag "${unknown.tag}" is missing from --tags`);
+    const tags = [...new Set(listedTags.length ? listedTags : assignments.map(({ tag }) => tag))];
+
+    if (!availableLocales.includes(values.locale)) {
+        throw new Error(`Unknown locale "${values.locale}", available: ${availableLocales.join(', ')}`);
+    }
+    if (!/^[A-Za-z0-9_]+$/.test(values.translation)) throw new Error('Invalid translation code');
+    if (!['light', 'dark'].includes(values.theme)) throw new Error('--theme must be light or dark');
+    if (!['clean', 'default'].includes(values['status-bar'])) throw new Error('--status-bar must be clean or default');
+
+    return {
+        passage, tags, assignments,
+        scrollTo: values['scroll-to'] ? inPassage(values['scroll-to']) : assignments[0]?.verse,
+        device: values.device,
+        runtime: values.runtime,
+        locale: values.locale,
+        translation: values.translation,
+        translationLanguage: values['translation-language'],
+        theme: values.theme,
+        cleanStatusBar: values['status-bar'] === 'clean',
+        tagPanel: values['tag-panel'],
+        skipBuild: values['skip-build'],
+        reset: values.reset,
+        output: path.resolve(values.output || path.join(ROOT, 'smoke-test-output', 'screenshots', `${values.passage}.png`))
+    };
+}
+
+/** Reads the verse numbering and labels from the chapter HTML cached by the app. */
+function parseRenderedChapter(html, book, chapter) {
+    const verses = [];
+    for (const segment of html.split('abs-verse-nr="').slice(1)) {
+        const absolute = /^(\d+)"/.exec(segment);
+        const anchor = new RegExp(`name="[^"]* ${book} (\\d+):(\\d+)"`).exec(segment);
+        const label = /class="verse-reference-content"[^>]*>([^<]+)</.exec(segment);
+        if (!absolute || !anchor || !label || Number(anchor[1]) !== chapter) continue;
+        verses.push({ verse: Number(anchor[2]), absolute: Number(absolute[1]), label: label[1].trim() });
+    }
+    return verses;
+}
+
+function parseBookTitle(menuHtml, book) {
+    for (const [, attributes, title] of (menuHtml || '').matchAll(/<a\b([^>]*)>([^<]*)<\/a>/g)) {
+        if (/\shref="([^"]*)"/.exec(attributes)?.[1] !== book) continue;
+        return { title: title.trim(), reference: /\sbook-name="([^"]*)"/.exec(attributes)?.[1] };
+    }
+    return null;
+}
+
+function sqlString(value) {
+    return `'${String(value).replace(/'/g, "''")}'`;
+}
+
+function buildSeedSql(passage, tags, assignments, verses, date = new Date()) {
+    const now = sqlString(date.toISOString().replace('T', ' ').replace('Z', ' +00:00'));
+    const sql = ['BEGIN;', ...['VerseTags', 'TagGroupMembers', 'Tags', 'Notes', 'VerseReferences']
+        .map(table => `DELETE FROM ${table};`)];
+    tags.forEach((tag, index) => sql.push(
+        `INSERT INTO Tags (id, title, createdAt, updatedAt) VALUES (${index + 1}, ${sqlString(tag)}, ${now}, ${now});`));
+
+    const referenceIds = new Map();
+    const links = new Set();
+    for (const { tag, verse } of assignments) {
+        const rendered = verses.find(candidate => candidate.verse === verse);
+        if (!rendered) throw new Error(`Verse ${passage.book}.${passage.chapter}.${verse} does not exist`);
+        if (!referenceIds.has(verse)) {
+            referenceIds.set(verse, referenceIds.size + 1);
+            sql.push('INSERT INTO VerseReferences (id, bibleBookId, chapter, verseNr, absoluteVerseNrEng, absoluteVerseNrHeb) ' +
+                `SELECT ${referenceIds.get(verse)}, id, ${passage.chapter}, ${verse}, ${rendered.absolute}, ${rendered.absolute} ` +
+                `FROM BibleBooks WHERE shortTitle = ${sqlString(passage.book)};`);
+        }
+        links.add(`(${referenceIds.get(verse)}, ${tags.indexOf(tag) + 1}, ${now}, ${now})`);
+    }
+    if (links.size) {
+        sql.push(`INSERT INTO VerseTags (verseReferenceId, tagId, createdAt, updatedAt) VALUES ${[...links].join(', ')};`);
+    }
+    sql.push('COMMIT;');
+    return sql.join('\n');
+}
+
+function simctl(...args) {
+    return execFileSync('xcrun', ['simctl', ...args], { encoding: 'utf8' }).trim();
+}
+
+function trySimctl(...args) {
+    spawnSync('xcrun', ['simctl', ...args], { stdio: 'ignore' });
+}
+
+function readJson(file, fallback) {
+    return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : fallback;
+}
+
+function writeJson(file, value) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(value, null, '\t'));
+}
+
+function findOrCreateSimulator(options) {
+    const { devicetypes, runtimes } = JSON.parse(simctl('list', '-j', 'devicetypes', 'runtimes'));
+    const type = devicetypes.find(candidate => candidate.name === options.device);
+    if (!type) throw new Error(`Unknown device "${options.device}", see: xcrun simctl list devicetypes`);
+    const candidates = runtimes
+        .filter(candidate => candidate.isAvailable && candidate.platform === 'iOS' &&
+            (!options.runtime || candidate.version === options.runtime) &&
+            candidate.supportedDeviceTypes.some(supported => supported.identifier === type.identifier))
+        .sort((a, b) => a.version.localeCompare(b.version, undefined, { numeric: true }));
+    // XCTest queries on the module catalog are extremely slow on iOS 27.
+    const runtime = candidates.filter(candidate => parseInt(candidate.version, 10) < 27).pop() || candidates.pop();
+    if (!runtime) throw new Error(`No iOS runtime ${options.runtime || ''} available for ${options.device}`);
+
+    const name = `Ezra screenshots ${options.device} ${runtime.version} ${options.translation}`;
+    const devices = JSON.parse(simctl('list', '-j', 'devices', 'available')).devices[runtime.identifier] || [];
+    let udid = devices.find(device => device.name === name)?.udid;
+    if (udid && options.reset) {
+        trySimctl('shutdown', udid);
+        simctl('delete', udid);
+        udid = null;
+    }
+    udid = udid || simctl('create', name, type.identifier, runtime.identifier);
+    console.log(`Using Simulator "${name}" (${udid})`);
+    simctl('bootstatus', udid, '-b');
+    return udid;
+}
+
+function xcodebuild(context, action, extraArgs = [], env = {}, logName = action) {
+    const workspace = path.join(ROOT, 'platforms', 'ios', 'App.xcworkspace');
+    const container = fs.existsSync(workspace) ? ['-workspace', workspace] :
+        ['-project', path.join(ROOT, 'platforms', 'ios', 'App.xcodeproj')];
+    const log = path.join(context.logDirectory, `${logName}.log`);
+    const output = fs.openSync(log, 'w');
+    const result = spawnSync('xcodebuild', [action, ...container, '-scheme', SCHEME, '-configuration', 'Debug',
+        '-destination', `platform=iOS Simulator,id=${context.udid}`, '-derivedDataPath', context.derivedData,
+        '-parallel-testing-enabled', 'NO', ...extraArgs], { stdio: ['ignore', output, output], env: { ...process.env, ...env } });
+    fs.closeSync(output);
+    if (result.status !== 0) throw new Error(`xcodebuild ${action} failed, see ${log}`);
+}
+
+function runTest(context, test, parameters) {
+    const resultBundle = path.join(context.logDirectory, `${test}.xcresult`);
+    fs.rmSync(resultBundle, { recursive: true, force: true });
+    console.log(`Running ${test} ...`);
+    trySimctl('terminate', context.udid, BUNDLE_ID);
+    xcodebuild(context, 'test-without-building',
+        [`-only-testing:${TEST_CLASS}/${test}`, '-resultBundlePath', resultBundle],
+        { TEST_RUNNER_EZRA_SCREENSHOT: JSON.stringify(parameters) }, test);
+    trySimctl('terminate', context.udid, BUNDLE_ID);
+    return resultBundle;
+}
+
+function dataDirectory(udid) {
+    return path.join(simctl('get_app_container', udid, BUNDLE_ID, 'data'), 'Documents', 'ezra');
+}
+
+function installApp(context) {
+    const products = path.join(context.derivedData, 'Build', 'Products', 'Debug-iphonesimulator');
+    const app = fs.existsSync(products) &&
+        fs.readdirSync(products).find(name => name.endsWith('.app') && !name.endsWith('-Runner.app'));
+    if (!app) throw new Error(`No built app found in ${products}, run without --skip-build`);
+    // Cordova's build settings leave only a symlink here, which simctl cannot install.
+    simctl('install', context.udid, fs.realpathSync(path.join(products, app)));
+}
+
+function updateConfig(udid, settings) {
+    const file = path.join(dataDirectory(udid), 'config.json');
+    const config = { ...readJson(file, {}), ...settings };
+    delete config.secondBibleTranslation;
+    writeJson(file, config);
+}
+
+function writeTab(udid, options, bookTitle) {
+    const { book, chapter } = options.passage;
+    writeJson(path.join(dataDirectory(udid), 'html-cache.json'), {
+        tabConfiguration: [{
+            textType: 'book', book, chapter,
+            bookTitle: bookTitle?.title || book,
+            referenceBookTitle: bookTitle?.reference || book,
+            bibleTranslationId: options.translation,
+            secondBibleTranslationId: null,
+            location: null,
+            cachedText: null
+        }],
+        selectedTabIndex: 0
+    });
+}
+
+function capture(context, options) {
+    const { udid } = context;
+    const settings = {
+        firstStartDone: true,
+        sendCrashReports: false,
+        checkNewReleases: false,
+        useSystemTheme: false
+    };
+    const parameters = {
+        module: options.translation,
+        language: options.translationLanguage,
+        chapter: options.passage.chapter,
+        verses: [],
+        scrollTo: null,
+        tagPanel: false
+    };
+
+    installApp(context);
+    const marker = () => path.join(dataDirectory(udid), `screenshot-module-${options.translation}`);
+    if (!fs.existsSync(marker())) {
+        console.log(`Installing ${options.translation}, this is only needed once per Simulator ...`);
+        updateConfig(udid, { ...settings, appLocale: 'en' });
+        runTest(context, 'testInstallModule', parameters);
+        fs.writeFileSync(marker(), '');
+    }
+
+    updateConfig(udid, {
+        ...settings,
+        appLocale: options.locale,
+        useNightMode: options.theme === 'dark',
+        showTags: true,
+        bookLoadingMode: 'open-chapters-all-books',
+        bibleTranslation: options.translation
+    });
+    // The data container can move whenever a test run reinstalls the app.
+    const sqlite = sql => execFileSync('sqlite3', ['-bail', path.join(dataDirectory(udid), 'ezra.sqlite')],
+        { input: sql, encoding: 'utf8' }).trim();
+    const { book, chapter } = options.passage;
+    if (!sqlite(`SELECT id FROM BibleBooks WHERE shortTitle = ${sqlString(book)};`)) {
+        throw new Error(`Unknown book "${book}"`);
+    }
+    sqlite(buildSeedSql(options.passage, [], [], []));
+    writeTab(udid, options);
+    simctl('ui', udid, 'appearance', options.theme);
+    runTest(context, 'testRenderPassage', parameters);
+
+    const cache = readJson(path.join(dataDirectory(udid), 'html-cache.json'), {});
+    const verses = parseRenderedChapter(cache.tabConfiguration?.[0]?.cachedText || '', book, chapter);
+    if (!verses.length) throw new Error(`The app did not render ${book}.${chapter} in ${options.translation}`);
+
+    sqlite(buildSeedSql(options.passage, options.tags, options.assignments, verses));
+    writeTab(udid, options, parseBookTitle(cache.bookSelectionMenuCache, book));
+
+    const rendered = verse => {
+        const index = verses.findIndex(candidate => candidate.verse === verse);
+        if (index < 0) throw new Error(`Verse ${book}.${chapter}.${verse} does not exist`);
+        return { label: verses[index].label, nextLabel: verses[index + 1]?.label };
+    };
+    parameters.verses = [...new Set(options.assignments.map(({ verse }) => verse))].map(verse => ({
+        ...rendered(verse),
+        tags: options.assignments.filter(assignment => assignment.verse === verse).map(({ tag }) => tag)
+    }));
+    parameters.scrollTo = options.scrollTo ? rendered(options.scrollTo).label : null;
+    parameters.tagPanel = options.tagPanel;
+
+    if (options.cleanStatusBar) {
+        simctl('status_bar', udid, 'override', '--time', '9:41', '--dataNetwork', 'wifi', '--wifiMode', 'active',
+            '--wifiBars', '3', '--cellularMode', 'active', '--cellularBars', '4',
+            '--batteryState', 'charged', '--batteryLevel', '100');
+    }
+    let resultBundle;
+    try {
+        resultBundle = runTest(context, 'testCapture', parameters);
+    } finally {
+        trySimctl('status_bar', udid, 'clear');
+    }
+
+    const attachments = path.join(context.workDirectory, 'attachments');
+    execFileSync('xcrun', ['xcresulttool', 'export', 'attachments', '--path', resultBundle, '--output-path', attachments]);
+    const manifest = readJson(path.join(attachments, 'manifest.json'));
+    fs.mkdirSync(path.dirname(options.output), { recursive: true });
+    fs.copyFileSync(selectScreenshot(manifest, attachments, ['testCapture']), options.output);
+    console.log(`Screenshot written to ${options.output}`);
+}
+
+function main(argv) {
+    const locales = readJson(path.join(ROOT, 'ezra-bible-app', 'locales', 'locales.json')).available;
+    const options = parseOptions(argv, locales);
+    if (options.help) return console.log(USAGE);
+    if (!fs.existsSync(path.join(ROOT, 'platforms', 'ios', 'App.xcodeproj'))) {
+        throw new Error('No prepared iOS project, run: ./build.sh -p ios');
+    }
+
+    const udid = findOrCreateSimulator(options);
+    const context = {
+        udid,
+        // Not in the temp folder: Xcode's product symlinks break below /private.
+        derivedData: path.join(ROOT, 'smoke-test-output', 'screenshots', 'derived-data', udid),
+        logDirectory: path.join(ROOT, 'smoke-test-output', 'screenshots', 'logs'),
+        workDirectory: fs.mkdtempSync(path.join(os.tmpdir(), 'ezra-screenshot-'))
+    };
+    fs.mkdirSync(context.logDirectory, { recursive: true });
+    try {
+        if (!options.skipBuild) {
+            // Refreshes the generated test target from the tracked sources.
+            require('../../hooks/add_ios_ui_test_target')({
+                opts: { projectRoot: ROOT, cordova: { platforms: ['ios'] } },
+                requireCordovaModule: require
+            });
+            console.log('Building ...');
+            xcodebuild(context, 'build-for-testing');
+        }
+        capture(context, options);
+    } finally {
+        fs.rmSync(context.workDirectory, { recursive: true, force: true });
+    }
+}
+
+if (require.main === module) {
+    try {
+        main(process.argv.slice(2));
+    } catch (error) {
+        console.error(`${error.message}\n\nRun with --help for the available options.`);
+        process.exitCode = 1;
+    }
+}
+
+module.exports = { parseOptions, parseRenderedChapter, parseBookTitle, buildSeedSql };
