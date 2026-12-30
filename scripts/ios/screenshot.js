@@ -17,7 +17,8 @@ const USAGE = `Usage: npm run screenshot:ios -- --passage John.3 [options]
   --device "iPhone 17"          Simulator device type
   --runtime 26.2                iOS version (default: newest below 27)
   --locale en                   App language
-  --translation KJV             CrossWire SWORD module
+  --translation KJV             SWORD module
+  --repository CrossWire        SWORD repository of the module
   --translation-language English  Language of the module in the module assistant
   --theme light|dark
   --status-bar clean|default
@@ -42,6 +43,7 @@ function parseOptions(argv, availableLocales) {
         options: {
             passage: string(), tags: string(''), assign: string(''), device: string('iPhone 17'), runtime: string(),
             locale: string('en'), translation: string('KJV'), 'translation-language': string('English'),
+            repository: string('CrossWire'),
             theme: string('light'), 'status-bar': string('clean'), 'scroll-to': string(), output: string(),
             'tag-panel': { type: 'boolean', default: false }, 'skip-build': { type: 'boolean', default: false },
             reset: { type: 'boolean', default: false }, help: { type: 'boolean', default: false }
@@ -89,6 +91,7 @@ function parseOptions(argv, availableLocales) {
         locale: values.locale,
         translation: values.translation,
         translationLanguage: values['translation-language'],
+        repository: values.repository,
         theme: values.theme,
         cleanStatusBar: values['status-bar'] === 'clean',
         tagPanel: values['tag-panel'],
@@ -177,9 +180,12 @@ function findOrCreateSimulator(options) {
             candidate.supportedDeviceTypes.some(deviceType => deviceType.identifier === type.identifier))
         .sort(versionOrder);
     // XCTest loses the module assistant's accessibility tree on iOS 27.
-    const installRuntime = supported.filter(candidate => parseInt(candidate.version, 10) < 27).pop();
+    const installRuntime = runtimes
+        .filter(candidate => candidate.isAvailable && candidate.platform === 'iOS' && parseInt(candidate.version, 10) < 27)
+        .sort(versionOrder)
+        .pop();
     const runtime = options.runtime ? supported.find(candidate => candidate.version === options.runtime) :
-        installRuntime || supported[supported.length - 1];
+        supported.filter(candidate => parseInt(candidate.version, 10) < 27).pop() || supported[supported.length - 1];
     if (!runtime) throw new Error(`No iOS runtime ${options.runtime || ''} available for ${options.device}`);
 
     const name = `Ezra screenshots ${options.device} ${runtime.version} ${options.translation}`;
@@ -193,7 +199,8 @@ function findOrCreateSimulator(options) {
     udid = udid || simctl('create', name, type.identifier, runtime.identifier);
     console.log(`Using Simulator "${name}" (${udid})`);
     simctl('bootstatus', udid, '-b');
-    const needsHelper = parseInt(runtime.version, 10) >= 27 && installRuntime;
+    // The module assistant is only reliable under XCTest on an iPhone 17 below iOS 27.
+    const needsHelper = installRuntime && (parseInt(runtime.version, 10) >= 27 || options.device !== 'iPhone 17');
     return { udid, installRuntime: needsHelper ? installRuntime.version : null };
 }
 
@@ -282,7 +289,8 @@ function prepareModule(context, options, parameters, settings) {
     if (fs.existsSync(marker())) return;
 
     if (context.installRuntime) {
-        const helper = findOrCreateSimulator({ ...options, runtime: context.installRuntime, reset: false });
+        const helper = findOrCreateSimulator(
+            { ...options, device: 'iPhone 17', runtime: context.installRuntime, reset: false });
         prepareModule({ ...context, ...helper }, options, parameters, settings);
         fs.cpSync(path.join(dataDirectory(helper.udid), '.sword'), path.join(dataDirectory(udid), '.sword'),
             { recursive: true });
@@ -305,6 +313,7 @@ function capture(context, options) {
     const parameters = {
         module: options.translation,
         language: options.translationLanguage,
+        repository: options.repository,
         chapter: options.passage.chapter,
         verses: [],
         scrollTo: null,

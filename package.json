@@ -6,7 +6,8 @@
   "main": "index.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
-    "screenshot:ios": "node scripts/ios/screenshot.js"
+    "screenshot:ios": "node scripts/ios/screenshot.js",
+    "screenshot:ios-set": "node scripts/ios/screenshot-set.js"
   },
   "author": "Tobias Klein",
   "license": "GPL-2.0+",

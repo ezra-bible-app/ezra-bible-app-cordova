@@ -21,11 +21,14 @@ extension XCTestCase {
     }
 
     /// Expects the module assistant's language page to be opening.
-    func installModule(_ moduleCode: String, language: String, in webView: XCUIElement) -> Bool {
+    func installModule(
+        _ moduleCode: String, language: String, repository: String = "CrossWire", in webView: XCUIElement
+    ) -> Bool {
         let languagePrompt = webView.staticTexts.matching(
             NSPredicate(format: "label CONTAINS[c] %@", "Please choose at least one of the following languages")
         ).firstMatch
-        guard languagePrompt.waitForExistence(timeout: 30) else {
+        // On a fresh Simulator the app may still be initializing its backend.
+        guard languagePrompt.waitForExistence(timeout: 300) else {
             XCTFail("Module language selection did not appear")
             return false
         }
@@ -74,21 +77,27 @@ extension XCTestCase {
             return false
         }
 
-        let crossWire = webView.switches.matching(
-            NSPredicate(format: "label MATCHES %@", "CrossWire \\([0-9]+\\)")
-        ).firstMatch
-        guard crossWire.waitForExistence(timeout: 120), crossWire.isHittable else {
-            XCTFail("CrossWire repository switch was not accessible")
+        let pattern = NSRegularExpression.escapedPattern(for: repository) + " \\([0-9]+\\)"
+        let repositorySwitch = webView.switches.matching(NSPredicate(format: "label MATCHES %@", pattern)).firstMatch
+        guard repositorySwitch.waitForExistence(timeout: 120) else {
+            XCTFail("\(repository) repository switch was not found")
             return false
         }
-        if (crossWire.value as? String) != "1" {
-            crossWire.tap()
+        for _ in 0..<4 where !repositorySwitch.isHittable {
+            webView.swipeUp()
+        }
+        guard repositorySwitch.isHittable else {
+            XCTFail("\(repository) repository switch was not hittable")
+            return false
+        }
+        if (repositorySwitch.value as? String) != "1" {
+            repositorySwitch.tap()
         }
         let repositorySelected = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "value == %@", "1"), object: crossWire
+            predicate: NSPredicate(format: "value == %@", "1"), object: repositorySwitch
         )
         guard XCTWaiter.wait(for: [repositorySelected], timeout: 15) == .completed else {
-            XCTFail("CrossWire repository was not selected")
+            XCTFail("\(repository) repository was not selected")
             return false
         }
         guard next.isHittable else {

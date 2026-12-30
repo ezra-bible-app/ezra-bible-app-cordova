@@ -14,6 +14,7 @@ final class EzraScreenshotUITests: XCTestCase {
         }
         let module: String
         let language: String
+        let repository: String
         let chapter: Int
         let verses: [Verse]
         let scrollTo: String?
@@ -71,7 +72,9 @@ final class EzraScreenshotUITests: XCTestCase {
             return
         }
         addTranslations.tap()
-        guard installModule(parameters.module, language: parameters.language, in: webView) else { return }
+        guard installModule(
+            parameters.module, language: parameters.language, repository: parameters.repository, in: webView
+        ) else { return }
     }
 
     // The app caches the rendered chapter once it is scrolled or a verse is selected.
