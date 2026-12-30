@@ -230,7 +230,11 @@ node scripts/android-smoke-test.js
 
 The local test removes the app installation from the emulator, including its
 data. If several emulators are running, select one with `ANDROID_SERIAL`. Output
-is written to `smoke-test-output/`.
+is written to `smoke-test-output/`. The runner drives the debuggable WebView
+through Chrome DevTools Protocol, using JavaScript/DOM checks and backend IPC;
+it does not query the Android native accessibility hierarchy. For a manual
+accessibility dump on a disposable emulator, see
+[`tests/smoke/README.md`](tests/smoke/README.md).
 
 ### iOS smoke test
 
@@ -257,7 +261,8 @@ or use `xcodebuild test` with the explicit Simulator UDID and
 shared scheme and must not be replaced by editing files under `platforms/ios`.
 
 The Xcode result bundle and accessibility hierarchy are uploaded with the
-workflow results. iOS currently exercises launch, privacy persistence and
+workflow results. XCTest queries controls through the WebView's accessibility
+mapping. iOS currently exercises launch, privacy persistence and
 module-language navigation through XCTest; chapter and annotation scenarios
 remain pending in the shared contract.
 
