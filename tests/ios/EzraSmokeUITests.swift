@@ -249,9 +249,31 @@ final class EzraSmokeUITests: XCTestCase {
         let assistantClosed = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "exists == NO"), object: installationHeading
         )
-        XCTAssertEqual(
-            XCTWaiter.wait(for: [assistantClosed], timeout: 60), .completed,
-            "Module assistant did not close after finishing installation"
-        )
+        guard XCTWaiter.wait(for: [assistantClosed], timeout: 60) == .completed else {
+            XCTFail("Module assistant did not close after finishing installation")
+            return
+        }
+        let currentTranslation = webView.otherElements["KJV"].firstMatch
+        guard currentTranslation.waitForExistence(timeout: 60) else {
+            XCTFail("Installed KJV did not appear in the reading UI")
+            return
+        }
+        print("EZRA_SMOKE_PASS kjv-installed")
+
+        let bookSelector = webView.staticTexts["\u{f518}"].firstMatch
+        guard bookSelector.waitForExistence(timeout: 60), bookSelector.isHittable else {
+            XCTFail("Book selection control was not accessible after installing KJV")
+            return
+        }
+        bookSelector.tap()
+        let john = webView.links["John"].firstMatch
+        guard john.waitForExistence(timeout: 60) else {
+            XCTFail("John was not available in the book selection menu")
+            return
+        }
+        for _ in 0..<8 where !john.isHittable {
+            webView.swipeUp()
+        }
+        XCTAssertTrue(john.isHittable, "John was not hittable in the book selection menu")
     }
 }

@@ -11,7 +11,7 @@
     { "id": "startup", "outcome": "The app starts with a usable WebView", "android": "required", "ios": "required" },
     { "id": "privacy-confirmed", "outcome": "Error reporting is disabled and first-run privacy options are confirmed", "android": "required", "ios": "required" },
     { "id": "privacy-relaunch", "outcome": "Privacy confirmation persists after relaunch", "android": "required", "ios": "required" },
-    { "id": "kjv-installed", "outcome": "The KJV module is installed from CrossWire", "android": "required", "ios": "pending" },
+    { "id": "kjv-installed", "outcome": "The KJV module is installed from CrossWire", "android": "required", "ios": "required" },
     { "id": "john-1", "outcome": "John 1 displays In the beginning was the Word in KJV", "android": "required", "ios": "pending" },
     { "id": "annotations-visible", "outcome": "Tags and notes on John 1 are saved and displayed", "android": "required", "ios": "pending" },
     { "id": "annotations-relaunch", "outcome": "Saved tags and notes remain visible after relaunch", "android": "required", "ios": "pending" }

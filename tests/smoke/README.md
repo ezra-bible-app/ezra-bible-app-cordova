@@ -18,8 +18,8 @@ node scripts/smoke-contract.js ios smoke-test-output/ios-smoke.log --strict-pari
 Use a disposable emulator or Simulator: these tests change privacy settings and
 app data. Android currently creates and reads tags and notes through backend IPC
 and verifies their visible rendering; iOS uses XCTest accessibility. Identical
-outcomes do not imply identical execution paths. iOS module installation,
-chapter rendering, annotations and annotations after relaunch are still pending.
+outcomes do not imply identical execution paths. iOS chapter rendering,
+annotations and annotations after relaunch are still pending.
 
 Run the host-side checks with `node --test scripts/tests/smoke-contract.test.js
 scripts/tests/android-smoke-test.test.js hooks/__tests__/add_ios_ui_test_target.test.js`.
