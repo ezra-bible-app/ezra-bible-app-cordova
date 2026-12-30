@@ -448,13 +448,22 @@ final class EzraSmokeUITests: XCTestCase {
             XCTFail("Show notes switch was not accessible")
             return
         }
-        if (showNotes.value as? String) != "1" {
+        var notesEnabled = false
+        for _ in 0..<3 {
+            if (showNotes.value as? String) == "1" {
+                notesEnabled = true
+                break
+            }
             showNotes.tap()
+            let enabled = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "value == %@", "1"), object: showNotes
+            )
+            if XCTWaiter.wait(for: [enabled], timeout: 5) == .completed {
+                notesEnabled = true
+                break
+            }
         }
-        let notesEnabled = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "value == %@", "1"), object: showNotes
-        )
-        guard XCTWaiter.wait(for: [notesEnabled], timeout: 15) == .completed else {
+        guard notesEnabled else {
             XCTFail("Show notes did not become enabled")
             return
         }
