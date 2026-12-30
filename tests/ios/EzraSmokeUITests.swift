@@ -458,6 +458,113 @@ final class EzraSmokeUITests: XCTestCase {
             XCTFail("Show notes did not become enabled")
             return
         }
+
         optionsButton.tap()
+
+        let fixtureNotes = fixture.annotationsFixture.notes
+        for fixtureNote in fixtureNotes {
+            let verseReference = webView.staticTexts["1:\(fixtureNote.verse)"].firstMatch
+            guard verseReference.waitForExistence(timeout: 30), verseReference.isHittable else {
+                XCTFail("John 1:\(fixtureNote.verse) reference was not accessible")
+                return
+            }
+
+            let noteIndicator = webView.buttons["Click to add a note 1:\(fixtureNote.verse)"].firstMatch
+            if !noteIndicator.waitForExistence(timeout: 15) {
+                for _ in 0..<8 where !noteIndicator.isHittable {
+                    webView.swipeUp()
+                }
+            }
+            guard noteIndicator.waitForExistence(timeout: 30), noteIndicator.isHittable else {
+                XCTFail("Note indicator for John 1:\(fixtureNote.verse) was not accessible")
+                return
+            }
+            noteIndicator.tap()
+
+            let noteEditor = webView.textViews.firstMatch
+            if !noteEditor.waitForExistence(timeout: 30) {
+                let fallbackEditor = webView.textFields.firstMatch
+                guard fallbackEditor.waitForExistence(timeout: 30), fallbackEditor.isHittable else {
+                    XCTFail("Note editor for John 1:\(fixtureNote.verse) was not accessible")
+                    return
+                }
+                fallbackEditor.tap()
+                fallbackEditor.typeText(fixtureNote.text)
+            } else {
+                guard noteEditor.isHittable else {
+                    XCTFail("Note editor for John 1:\(fixtureNote.verse) was not hittable")
+                    return
+                }
+                noteEditor.tap()
+                noteEditor.typeText(fixtureNote.text)
+            }
+
+            let saveNote = webView.links["Save"].firstMatch
+            guard saveNote.waitForExistence(timeout: 30), saveNote.isHittable else {
+                XCTFail("Save control for John 1:\(fixtureNote.verse) was not accessible")
+                return
+            }
+            saveNote.tap()
+
+            let savedNote = webView.staticTexts.matching(
+                NSPredicate(format: "label CONTAINS[c] %@", fixtureNote.text)
+            ).firstMatch
+            guard savedNote.waitForExistence(timeout: 60), savedNote.isHittable else {
+                XCTFail("Saved note for John 1:\(fixtureNote.verse) was not visible")
+                return
+            }
+        }
+
+        print("EZRA_SMOKE_PASS annotations-visible")
+
+        app.terminate()
+        app.launch()
+        guard app.state == .runningForeground else {
+            XCTFail("App did not return to the foreground after relaunch")
+            return
+        }
+        let relaunchWebView = app.webViews.firstMatch
+        guard relaunchWebView.waitForExistence(timeout: 45) else {
+            XCTFail("Cordova WKWebView did not appear after annotation relaunch")
+            return
+        }
+
+        let relaunchBookSelector = relaunchWebView.staticTexts["\u{f518}"].firstMatch
+        guard relaunchBookSelector.waitForExistence(timeout: 120), relaunchBookSelector.isHittable else {
+            XCTFail("Book selector was not accessible after annotation relaunch")
+            return
+        }
+        relaunchBookSelector.tap()
+        let relaunchJohn = relaunchWebView.links["John"].firstMatch
+        guard relaunchJohn.waitForExistence(timeout: 60), relaunchJohn.isHittable else {
+            XCTFail("John was not accessible after annotation relaunch")
+            return
+        }
+        relaunchJohn.tap()
+        let relaunchChapterOne = relaunchWebView.links["1"].firstMatch
+        guard relaunchChapterOne.waitForExistence(timeout: 60), relaunchChapterOne.isHittable else {
+            XCTFail("John chapter 1 was not accessible after annotation relaunch")
+            return
+        }
+        relaunchChapterOne.tap()
+
+        let persistedTag = relaunchWebView.staticTexts.matching(
+            NSPredicate(format: "label == %@", fixture.annotationsFixture.tags[0].title)
+        ).firstMatch
+        guard persistedTag.waitForExistence(timeout: 120), persistedTag.isHittable else {
+            XCTFail("First fixture tag was not visible after relaunch")
+            return
+        }
+        for fixtureNote in fixture.annotationsFixture.notes {
+            let persistedNote = relaunchWebView.staticTexts.matching(
+                NSPredicate(format: "label CONTAINS[c] %@", fixtureNote.text)
+            ).firstMatch
+            guard persistedNote.waitForExistence(timeout: 60), persistedNote.isHittable else {
+                XCTFail("Fixture note for John 1:\(fixtureNote.verse) was not visible after relaunch")
+                return
+            }
+        }
+
+        print("EZRA_SMOKE_PASS annotations-relaunch")
     }
 }
