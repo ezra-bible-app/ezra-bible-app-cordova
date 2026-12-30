@@ -223,6 +223,16 @@ final class EzraSmokeUITests: XCTestCase {
             return
         }
 
+        let assistantDialog = webView.otherElements["Configure Bible Translations, web dialog"].firstMatch
+        let closeControl = assistantDialog.buttons["\u{f410}"].firstMatch
+        let installationComplete = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == YES AND hittable == YES"), object: closeControl
+        )
+        guard XCTWaiter.wait(for: [installationComplete], timeout: 360) == .completed else {
+            XCTFail("Module assistant did not unlock after installation")
+            return
+        }
+
         let finish = webView.menuItems["Finish"].firstMatch
         guard finish.waitForExistence(timeout: 30) else {
             XCTFail("Module assistant Finish control did not appear")
