@@ -436,5 +436,28 @@ final class EzraSmokeUITests: XCTestCase {
             XCTFail("Fixture tag was not assigned to John 1:2")
             return
         }
+
+        let optionsButton = webView.staticTexts["\u{f013}"].firstMatch
+        guard optionsButton.waitForExistence(timeout: 30), optionsButton.isHittable else {
+            XCTFail("Display options control was not accessible")
+            return
+        }
+        optionsButton.tap()
+        let showNotes = webView.switches["Show notes"].firstMatch
+        guard showNotes.waitForExistence(timeout: 30) else {
+            XCTFail("Show notes switch was not accessible")
+            return
+        }
+        if (showNotes.value as? String) != "1" {
+            showNotes.tap()
+        }
+        let notesEnabled = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", "1"), object: showNotes
+        )
+        guard XCTWaiter.wait(for: [notesEnabled], timeout: 15) == .completed else {
+            XCTFail("Show notes did not become enabled")
+            return
+        }
+        optionsButton.tap()
     }
 }
