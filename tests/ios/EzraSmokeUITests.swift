@@ -173,6 +173,75 @@ final class EzraSmokeUITests: XCTestCase {
         let modulePrompt = webView.staticTexts.matching(
             NSPredicate(format: "label BEGINSWITH[c] %@ AND label CONTAINS[c] %@", "Please choose", "to install")
         ).firstMatch
-        XCTAssertTrue(modulePrompt.waitForExistence(timeout: 60), "Module selection did not appear")
+        guard modulePrompt.waitForExistence(timeout: 60) else {
+            XCTFail("Module selection did not appear")
+            return
+        }
+
+        let filter = webView.textFields.matching(
+            NSPredicate(format: "placeholderValue == %@", "Filter...")
+        ).firstMatch
+        guard filter.waitForExistence(timeout: 60), filter.isHittable else {
+            XCTFail("Module filter was not accessible")
+            return
+        }
+        filter.tap()
+        filter.typeText("[KJV]")
+
+        let kjv = webView.switches.matching(
+            NSPredicate(format: "label ENDSWITH %@", "[KJV]")
+        ).firstMatch
+        guard kjv.waitForExistence(timeout: 60), kjv.isHittable else {
+            XCTFail("KJV module switch was not accessible after filtering")
+            return
+        }
+        if (kjv.value as? String) != "1" {
+            kjv.tap()
+        }
+        let moduleSelected = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", "1"), object: kjv
+        )
+        guard XCTWaiter.wait(for: [moduleSelected], timeout: 15) == .completed else {
+            XCTFail("KJV module was not selected")
+            return
+        }
+        guard next.isHittable else {
+            XCTFail("Module assistant Next control was not hittable on the module page")
+            return
+        }
+        next.tap()
+        let installationHeading = webView.staticTexts.matching(
+            NSPredicate(format: "label BEGINSWITH[c] %@", "Installing selected")
+        ).firstMatch
+        guard installationHeading.waitForExistence(timeout: 60) else {
+            XCTFail("Module installation did not start")
+            return
+        }
+        let installed = webView.staticTexts["done"].firstMatch
+        guard installed.waitForExistence(timeout: 360) else {
+            XCTFail("KJV installation did not report success")
+            return
+        }
+
+        let finish = webView.menuItems["Finish"].firstMatch
+        guard finish.waitForExistence(timeout: 30) else {
+            XCTFail("Module assistant Finish control did not appear")
+            return
+        }
+        let finishReady = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "enabled == YES AND hittable == YES"), object: finish
+        )
+        guard XCTWaiter.wait(for: [finishReady], timeout: 360) == .completed else {
+            XCTFail("Module assistant did not finish installing modules")
+            return
+        }
+        finish.tap()
+        let assistantClosed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == NO"), object: installationHeading
+        )
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [assistantClosed], timeout: 60), .completed,
+            "Module assistant did not close after finishing installation"
+        )
     }
 }
