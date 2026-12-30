@@ -296,6 +296,10 @@ final class EzraSmokeUITests: XCTestCase {
             XCTFail("John 1:1 did not render in KJV")
             return
         }
-        XCTAssertTrue(verseText.isHittable, "John 1:1 was not visible")
+        guard verseText.isHittable else {
+            XCTFail("John 1:1 was not visible")
+            return
+        }
+        print("EZRA_SMOKE_PASS john-1")
     }
 }

@@ -8,7 +8,7 @@
 const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
-const { chapterFixture } = require('../tests/smoke/scenarios.json');
+const { chapterFixture, annotationsFixture } = require('../tests/smoke/scenarios.json');
 
 const PACKAGE = 'net.ezrabibleapp.cordova';
 const root = path.resolve(__dirname, '..');
@@ -247,23 +247,17 @@ async function checkChapter(webView) {
 
 async function checkTagsAndNotes(webView) {
   await webView.evaluate(`(async () => {
-    const verses = [1, 2, 3].map(verseNr => ({
+    const tagAssignments = ${JSON.stringify(annotationsFixture.tags)};
+    const notes = ${JSON.stringify(annotationsFixture.notes)};
+    const verseNumbers = [...new Set(tagAssignments.flatMap(tag => tag.verses).concat(notes.map(note => note.verse)))];
+    const verses = new Map(verseNumbers.map(verseNr => [verseNr, {
       _bibleBookShortTitle: 'John',
       _bibleBookId: 'john',
       _absoluteVerseNr: verseNr,
       _chapter: 1,
       _verseNr: verseNr,
       _isBookNoteVerse: false
-    }));
-    const tagAssignments = [
-      { title: 'Smoke test: Word', verses: [0, 1] },
-      { title: 'Smoke test: Life', verses: [1, 2] },
-      { title: 'Smoke test: Light', verses: [2] }
-    ];
-    const notes = [
-      { verse: 0, text: 'Smoke test note on John 1:1' },
-      { verse: 2, text: 'Smoke test note on John 1:3' }
-    ];
+    }]));
 
     for (const tag of tagAssignments) {
       const created = await ipcDb.createNewTag(tag.title);
@@ -273,14 +267,14 @@ async function checkTagsAndNotes(webView) {
       tag.id = created.dbObject.id;
       // Use the database IPC directly: the tag panel has not been refreshed.
       const assigned = await ipcDb._ipcRenderer.call('db_updateTagsOnVerses', tag.id,
-        tag.verses.map(index => verses[index]), 'ENGLISH', 'add');
+        tag.verses.map(verseNr => verses.get(verseNr)), 'ENGLISH', 'add');
       if (!assigned?.success) {
         throw new Error('Could not assign tag ' + tag.title + ': ' + JSON.stringify(assigned));
       }
     }
 
     for (const note of notes) {
-      const saved = await ipcDb.persistNote(note.text, verses[note.verse], 'ENGLISH');
+      const saved = await ipcDb.persistNote(note.text, verses.get(note.verse), 'ENGLISH');
       if (!saved?.success) {
         throw new Error('Could not save note ' + note.text + ': ' + JSON.stringify(saved));
       }
@@ -291,17 +285,17 @@ async function checkTagsAndNotes(webView) {
     const savedTags = await ipcDb.getBookVerseTags(book.id, 'eng');
     const savedNotes = await ipcDb.getVerseNotesByBook(book.id, 'eng');
     for (const tag of tagAssignments) {
-      for (const index of tag.verses) {
-        const key = 'eng-john-' + (index + 1);
+      for (const verseNr of tag.verses) {
+        const key = 'eng-john-' + verseNr;
         if (!savedTags?.[key]?.some(saved => saved.tagId === tag.id && saved.tagTitle === tag.title)) {
-          throw new Error('Missing tag ' + tag.title + ' on John 1:' + (index + 1));
+          throw new Error('Missing tag ' + tag.title + ' on John 1:' + verseNr);
         }
       }
     }
     for (const note of notes) {
-      const key = 'eng-john-' + (note.verse + 1);
+      const key = 'eng-john-' + note.verse;
       if (savedNotes?.[key]?.text !== note.text) {
-        throw new Error('Missing note on John 1:' + (note.verse + 1));
+        throw new Error('Missing note on John 1:' + note.verse);
       }
     }
   })()`, 120000);
@@ -322,11 +316,13 @@ async function showTagsAndNotes(webView) {
   })()`, 120000);
 
   await webView.waitFor('tags and notes to be displayed on John 1', `(() => {
-    const expected = [
-      { verse: 1, tags: ['Smoke test: Word'], note: 'Smoke test note on John 1:1' },
-      { verse: 2, tags: ['Smoke test: Word', 'Smoke test: Life'] },
-      { verse: 3, tags: ['Smoke test: Life', 'Smoke test: Light'], note: 'Smoke test note on John 1:3' }
-    ];
+    const fixture = ${JSON.stringify(annotationsFixture)};
+    const verseNumbers = [...new Set(fixture.tags.flatMap(tag => tag.verses).concat(fixture.notes.map(note => note.verse)))];
+    const expected = verseNumbers.map(verse => ({
+      verse,
+      tags: fixture.tags.filter(tag => tag.verses.includes(verse)).map(tag => tag.title),
+      note: fixture.notes.find(note => note.verse === verse)?.text
+    }));
     return expected.every(({ verse, tags, note }) =>
       Array.from(document.querySelectorAll('.verse-box[verse-bible-book-short="John"][abs-verse-nr="' + verse + '"]'))
         .some(box => {

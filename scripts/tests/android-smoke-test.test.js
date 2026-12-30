@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const vm = require('node:vm');
 const { checkTagsAndNotes, showTagsAndNotes, dismissLauncherAnr, checkPrivacyAfterRelaunch, checkChapter, checkAnnotationsAfterRelaunch } = require('../android-smoke-test.js');
-const { chapterFixture } = require('../../tests/smoke/scenarios.json');
+const { chapterFixture, annotationsFixture } = require('../../tests/smoke/scenarios.json');
 
 test('loads and verifies the chapter defined in the shared fixture', async () => {
   const calls = [];
@@ -69,9 +69,7 @@ function makeWebView({ missingTag = false, missingNote = false, failCreate = fal
           assert.equal(verse._bibleBookShortTitle, 'John');
           assert.equal(verse._chapter, 1);
           const key = `eng-john-${verse._absoluteVerseNr}`;
-          (tags[key] ||= []).push({ tagId: id, tagTitle: [
-            'Smoke test: Word', 'Smoke test: Life', 'Smoke test: Light'
-          ][id - 1] });
+          (tags[key] ||= []).push({ tagId: id, tagTitle: annotationsFixture.tags[id - 1].title });
         }
         return { success: true };
       }
@@ -116,11 +114,10 @@ test('fails when an assignment or note is missing on readback', async () => {
 
 test('enables tags and notes, reloads the book and checks rendered content', async () => {
   const calls = [];
-  const boxes = [
-    { tags: ['Smoke test: Word'], note: 'Smoke test note on John 1:1' },
-    { tags: ['Smoke test: Word', 'Smoke test: Life'] },
-    { tags: ['Smoke test: Life', 'Smoke test: Light'], note: 'Smoke test note on John 1:3' }
-  ].map(({ tags, note }) => ({
+  const boxes = [1, 2, 3].map(verse => ({
+    tags: annotationsFixture.tags.filter(tag => tag.verses.includes(verse)).map(tag => tag.title),
+    note: annotationsFixture.notes.find(note => note.verse === verse)?.text
+  })).map(({ tags, note }) => ({
     querySelectorAll: () => tags.map(innerText => ({ innerText, getClientRects: () => [1] })),
     querySelector: () => note ? { innerText: note, getClientRects: () => [1] } : null
   }));
