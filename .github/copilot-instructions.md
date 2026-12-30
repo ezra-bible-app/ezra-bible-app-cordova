@@ -3,19 +3,30 @@
 The sources and test guidance applies to all platforms. The iOS sections apply
 on macOS.
 
+- Keep these instructions up to date when you verify improvements to the setup
+  or discover useful development and testing guidance.
+
 ## Progress reporting
 
-- For long-running builds, tests and CI runs, report progress often without
-  waiting to be asked. State what is running and the expected duration if there
-  is a basis for it, then check about once per minute and report the current
-  stage, any failures and what comes next.
+- For long-running builds, tests and CI runs, report progress without waiting
+  to be asked. State what is running and the expected duration if there is a
+  basis for it, then give a concise update about every 20 seconds with the
+  current stage, any failures and what comes next. Avoid narrating every action
+  or repeating unchanged details; report significant failures promptly.
 - When the log is quiet, check which processes are using the CPU (e.g. with
-  `ps --sort=-pcpu`) to tell what the run is doing.
+  `ps -Ao pid,pcpu,comm | sort -k2 -nr | head` on macOS) to tell what the run
+  is doing.
 - Run such commands in the background and write their output to a log file, so
   that progress can be checked while they run.
 
 ## Sources and builds
 
+- Before local Simulator testing, check that prepared web assets, templates,
+  backend sources and native module versions match the current shared-app
+  checkout and Cordova backend manifest. Rebuild stale bundles and templates
+  and safely prepare changed assets; do not skip native-module build/signing
+  phases when the installed native dependencies are stale or unverified.
+  Preserve local generated files and `ul_web_hooks/` before regeneration.
 - The cross-platform smoke contract is `tests/smoke/scenarios.json`; see
   `tests/smoke/README.md` for scenario markers, CI verification and pending
   parity. Emit a pass only after the platform's assertions succeed. Use
@@ -37,6 +48,10 @@ on macOS.
   the deeplinks plugin regenerates files there. Avoid `build.sh` for a narrow
   debug iteration without first reviewing its cleanup, dependency changes and
   network operations.
+- After reinstalling backend dependencies, generated `node_modules/.bin`
+  symlinks can make Cordova prepare fail with `src and dest cannot be the same`.
+  The build script removes these directories before preparing; preserve them
+  elsewhere first if they contain local state worth keeping.
 - If an already-prepared iOS project and compatible native artifacts exist,
   an incremental frontend-only Simulator check can copy the newly bundled
   `ezra-bible-app/dist/{ezra_init,codemirror,strongs,chart,fuse,dropbox}.js` to
@@ -101,6 +116,10 @@ on macOS.
   hierarchy after loading before relying on their XCTest roles or labels. A
   successful run exposed CrossWire as a `Switch` labeled `CrossWire (59)`
   (the count may change) and the navigation control as a `Next` menu item.
+- In one iOS 27.3 Simulator run, XCTest accessibility snapshots became very
+  slow after the full language catalog appeared and the WebView subtree
+  disappeared after choosing English. The same flow progressed on iOS 26.2;
+  retain the result bundle and try that runtime when diagnosing this symptom.
 - WebKit may expose one verse as multiple `StaticText` elements because of
   SWORD markup. In the observed KJV John 1:1, the opening text is split into
   `In`, `the beginning`, `was`, and `the Word`; a single-node sentence query
@@ -109,6 +128,30 @@ on macOS.
   `Link`. The new-tag control contains a `+` button inside the `complementary`
   panel; its `New tag` HTML title was not present as an accessibility label.
   A created tag title was also exposed as a `Button`, not `StaticText`.
+- Display options close automatically after a switch change. Reopen the menu
+  before checking the switch value, then use its `Back` button to close it;
+  tapping the underlying gear while the fullscreen menu is open did not close
+  it on iOS 26.2. Mobile note indicators are a separate option from `Show notes`.
+- On iOS 26.2, note indicators are buttons named `Click to add a note 1:1`
+  (with the verse substituted); the editor is a `TextView`, and `Save` is a
+  `Link`. The keyboard can hide the editor or Save link. Bring lower verses
+  into the upper reading pane before editing, then tap a visible verse reference
+  to dismiss the keyboard before saving. The reading pane may retain its scroll
+  position across relaunches; use element geometry and bounded drags rather
+  than assuming that a full swipe starts at the top of the chapter.
+- Verse tags can put the verse text on a line below its reference. For XCTest
+  selection, identify text between the current and next verse references
+  rather than requiring it to share the reference's row. Regular taps on the
+  verse text selected John 1:2 and 1:3 in the iOS 26.2 Simulator. Tag names
+  and their assignment counts are sibling `Button` elements in the tag panel.
+- Notes can exist in SQLite while a stale tab HTML cache displays empty note
+  boxes after relaunch. Check both the database and cached tab content on a
+  disposable Simulator; note saves and deletions must refresh the tab cache.
+  App container paths may change after a Simulator reinstall, so resolve the
+  current path with `xcrun simctl get_app_container` before inspecting it.
+- SQLite note timestamps can use `YYYY-MM-DD HH:mm:ss.SSS +00:00`, which
+  JavaScriptCore rejects even though Node accepts it. Normalize this format to
+  ISO before formatting dates, and verify database-reloaded notes on iOS.
 - Keep the XCTest/hook/app contract in tracked sources: put test steps in the
   Swift test, PBX target and scheme wiring in the `after_prepare` hook, and any
   app accessibility identifiers or readiness state in the shared app sources
@@ -124,9 +167,14 @@ on macOS.
   app/backend/database/models/__tests__/note_persistence.spec.js`. The root
   `npm test` remains a placeholder. Keep backend persistence assertions out of
   the Simulator UI test unless they require user-visible behavior.
+- On Apple Silicon, an existing x86_64 `sqlite3` binary cannot load in arm64
+  Node. Use a matching x86_64 Node under Rosetta for backend Jest tests, or
+  rebuild the dependency only after preserving the existing local installation.
 - A local `node_modules/cordova-ios` template may differ from the engine
   version installed by `./build.sh -c -p ios` (the current project requests
-  `cordova-ios` 8.2.x while the local fixture was 7.1.1). Hook fixture tests
+  `cordova-ios` 8.2.x while the local fixture was 7.1.1). Template projects
+  can be named `App.xcodeproj` or `__PROJECT_NAME__.xcodeproj`, and may omit
+  target-dependency sections entirely. Hook fixture tests
   validate project mutation, not native compilation or `TEST_HOST`/signing
   integration; verify the generated scheme and run the targeted XCTest on the
   Mac runner using the resolved platform version.

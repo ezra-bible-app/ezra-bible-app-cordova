@@ -44,6 +44,338 @@ final class EzraSmokeUITests: XCTestCase {
         print("EZRA_SMOKE_PASS startup")
     }
 
+    private func enableDisplayOption(_ name: String, in webView: XCUIElement, optionsButton: XCUIElement, enabled: Bool = true) -> Bool {
+        optionsButton.tap()
+        let option = webView.switches[name].firstMatch
+        guard option.waitForExistence(timeout: 30), option.isHittable else {
+            XCTFail("\(name) switch was not accessible")
+            return false
+        }
+        let expected = enabled ? "1" : "0"
+        if (option.value as? String) != expected {
+            option.tap()
+            let menuClosed = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "exists == NO"), object: option
+            )
+            guard XCTWaiter.wait(for: [menuClosed], timeout: 30) == .completed else {
+                XCTFail("Display options did not close after changing \(name)")
+                return false
+            }
+            optionsButton.tap()
+            guard option.waitForExistence(timeout: 30) else {
+                XCTFail("\(name) switch did not reappear")
+                return false
+            }
+        }
+        guard (option.value as? String) == expected else {
+            XCTFail("\(name) did not reach the requested value")
+            return false
+        }
+        let back = webView.buttons.matching(NSPredicate(format: "label ENDSWITH %@", "Back")).firstMatch
+        guard back.waitForExistence(timeout: 30), back.isHittable else {
+            XCTFail("Display options Back button was not accessible")
+            return false
+        }
+        back.tap()
+        let menuClosed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == NO"), object: option
+        )
+        guard XCTWaiter.wait(for: [menuClosed], timeout: 30) == .completed else {
+            XCTFail("Display options did not close")
+            return false
+        }
+        return true
+    }
+
+    private func createFixtureTag(_ fixtureTag: SmokeFixture.Annotations.Tag, in webView: XCUIElement, tagPanel: XCUIElement) -> Bool {
+        let newTag = tagPanel.buttons["+"].firstMatch
+        guard newTag.waitForExistence(timeout: 30), newTag.isHittable else {
+            XCTFail("New tag control was not accessible")
+            return false
+        }
+        newTag.tap()
+        let tagDialog = webView.otherElements["New tag, web dialog"].firstMatch
+        let tagTitle = tagDialog.textFields.firstMatch
+        guard tagDialog.waitForExistence(timeout: 30), tagTitle.waitForExistence(timeout: 30), tagTitle.isHittable else {
+            XCTFail("New tag title field was not accessible")
+            return false
+        }
+        tagTitle.tap()
+        tagTitle.typeText(fixtureTag.title)
+        let create = tagDialog.buttons["Create tag"].firstMatch
+        guard create.waitForExistence(timeout: 30), create.isHittable else {
+            XCTFail("Create tag button was not accessible")
+            return false
+        }
+        create.tap()
+        let tag = tagPanel.buttons[fixtureTag.title].firstMatch
+        guard tag.waitForExistence(timeout: 60), tag.isHittable else {
+            XCTFail("Created fixture tag did not appear in the tag panel")
+            return false
+        }
+        let verseStarts = [1: "In", 2: "The same", 3: "All things"]
+        for (index, verse) in fixtureTag.verses.enumerated() {
+            guard let fragment = verseStarts[verse] else {
+                XCTFail("Unsupported fixture verse John 1:\(verse)")
+                return false
+            }
+            let reference = webView.staticTexts["1:\(verse)"].firstMatch
+            let nextReference = webView.staticTexts["1:\(verse + 1)"].firstMatch
+            guard reference.waitForExistence(timeout: 30), nextReference.waitForExistence(timeout: 30) else {
+                XCTFail("John 1:\(verse) reference was not found")
+                return false
+            }
+            for _ in 0..<8 {
+                let position = (reference.frame.midY - webView.frame.minY) / webView.frame.height
+                if position >= 0.12 && position <= 0.48 { break }
+                let startY: CGFloat = position < 0.12 ? 0.40 : 0.65
+                let endY: CGFloat = position < 0.12 ? 0.65 : 0.40
+                webView.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: startY)).press(
+                    forDuration: 0.1,
+                    thenDragTo: webView.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: endY)),
+                    withVelocity: .slow, thenHoldForDuration: 0.1
+                )
+            }
+            guard let verseStart = webView.staticTexts.matching(identifier: fragment).allElementsBoundByIndex.first(where: { candidate in
+                candidate.isHittable && candidate.frame.midY >= reference.frame.minY &&
+                    candidate.frame.midY < nextReference.frame.minY
+            }), tag.isHittable else {
+                XCTFail("John 1:\(verse) or fixture tag was not accessible for assignment")
+                return false
+            }
+            verseStart.tap()
+            tag.tap()
+            let tagRow = tagPanel.buttons.containing(.button, identifier: fixtureTag.title).firstMatch
+            let count = tagRow.buttons["(\(index + 1) | \(index + 1))"].firstMatch
+            guard count.waitForExistence(timeout: 60) else {
+                XCTFail("Fixture tag assignment count did not appear for John 1:\(verse)")
+                return false
+            }
+        }
+        return true
+    }
+
+    private func saveFixtureNote(_ fixtureNote: SmokeFixture.Annotations.Note, in webView: XCUIElement) -> Bool {
+        let indicator = webView.buttons["Click to add a note 1:\(fixtureNote.verse)"].firstMatch
+        guard indicator.waitForExistence(timeout: 30) else {
+            XCTFail("Note indicator for John 1:\(fixtureNote.verse) was not found")
+            return false
+        }
+        for _ in 0..<8 {
+            let position = (indicator.frame.midY - webView.frame.minY) / webView.frame.height
+            if position >= 0.27 && position <= 0.48 { break }
+            let startY: CGFloat = position < 0.27 ? 0.40 : 0.65
+            let endY: CGFloat = position < 0.27 ? 0.65 : 0.40
+            let start = webView.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: startY))
+            let end = webView.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: endY))
+            start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+        guard indicator.isHittable else {
+            XCTFail("Note indicator for John 1:\(fixtureNote.verse) was not accessible")
+            return false
+        }
+        indicator.tap()
+        let editor = webView.textViews.firstMatch
+        guard editor.waitForExistence(timeout: 30) else {
+            XCTFail("Note editor for John 1:\(fixtureNote.verse) was not found")
+            return false
+        }
+        var editorPositioned = false
+        for _ in 0..<8 {
+            let webViewFrame = webView.frame
+            let editorFrame = editor.frame
+            let top = webViewFrame.minY + min(180, webViewFrame.height * 0.35)
+            let bottom = webViewFrame.maxY - min(140, webViewFrame.height * 0.25)
+            if editor.isHittable && editorFrame.minY >= top && editorFrame.maxY <= bottom {
+                editorPositioned = true
+                break
+            }
+            let startY: CGFloat = editorFrame.midY < top ? 0.25 : 0.48
+            let endY: CGFloat = editorFrame.midY < top ? 0.48 : 0.25
+            let start = webView.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: startY))
+            let end = webView.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: endY))
+            start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+        guard editorPositioned else {
+            XCTFail("Note editor for John 1:\(fixtureNote.verse) was not accessible")
+            return false
+        }
+        editor.tap()
+        let focused = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "hasKeyboardFocus == YES"), object: editor
+        )
+        guard XCTWaiter.wait(for: [focused], timeout: 15) == .completed else {
+            XCTFail("Note editor for John 1:\(fixtureNote.verse) did not receive keyboard focus")
+            return false
+        }
+        editor.typeText(fixtureNote.text)
+        let visibleReference = (1...10).lazy.map { webView.staticTexts["1:\($0)"].firstMatch }.first { reference in
+            reference.isHittable && reference.frame.minY >= webView.frame.minY + 100 &&
+                reference.frame.maxY <= webView.frame.maxY - 40
+        }
+        guard let visibleReference = visibleReference else {
+            XCTFail("No verse reference was accessible to dismiss the keyboard")
+            return false
+        }
+        visibleReference.tap()
+        let save = webView.links["Save"].firstMatch
+        guard save.waitForExistence(timeout: 30) else {
+            XCTFail("Save control for John 1:\(fixtureNote.verse) was not found")
+            return false
+        }
+        for _ in 0..<8 {
+            let frame = save.frame
+            let pane = webView.frame
+            if save.isHittable && frame.minY >= pane.minY + 100 && frame.maxY <= pane.maxY - 80 { break }
+            let startY: CGFloat = frame.midY < pane.minY + 100 ? 0.40 : 0.65
+            let endY: CGFloat = frame.midY < pane.minY + 100 ? 0.65 : 0.40
+            webView.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: startY)).press(
+                forDuration: 0.1,
+                thenDragTo: webView.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: endY)),
+                withVelocity: .slow, thenHoldForDuration: 0.1
+            )
+        }
+        guard save.isHittable else {
+            XCTFail("Save control for John 1:\(fixtureNote.verse) was not accessible")
+            return false
+        }
+        save.tap()
+        let savedNote = webView.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS[c] %@", fixtureNote.text)
+        ).firstMatch
+        guard savedNote.waitForExistence(timeout: 60) else {
+            XCTFail("Saved note for John 1:\(fixtureNote.verse) was not found")
+            return false
+        }
+        for _ in 0..<8 {
+            let frame = savedNote.frame
+            let pane = webView.frame
+            if savedNote.isHittable && frame.minY >= pane.minY + 120 && frame.maxY <= pane.maxY - 100 { break }
+            let startY: CGFloat = frame.midY < pane.minY + 120 ? 0.40 : 0.65
+            let endY: CGFloat = frame.midY < pane.minY + 120 ? 0.65 : 0.40
+            webView.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: startY)).press(
+                forDuration: 0.1,
+                thenDragTo: webView.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: endY)),
+                withVelocity: .slow, thenHoldForDuration: 0.1
+            )
+        }
+        guard savedNote.isHittable else {
+            XCTFail("Saved note for John 1:\(fixtureNote.verse) was not visible")
+            return false
+        }
+        return true
+    }
+
+    private func verifyReloadedNoteDate(_ fixtureNote: SmokeFixture.Annotations.Note, in webView: XCUIElement) -> Bool {
+        let bookSelector = webView.staticTexts["\u{f518}"].firstMatch
+        guard bookSelector.waitForExistence(timeout: 120), bookSelector.isHittable else {
+            XCTFail("Book selector was not accessible")
+            return false
+        }
+        bookSelector.tap()
+        let john = webView.links["John"].firstMatch
+        guard john.waitForExistence(timeout: 60) else {
+            XCTFail("John was not available")
+            return false
+        }
+        for _ in 0..<8 {
+            if john.isHittable { break }
+            webView.swipeUp()
+        }
+        guard john.isHittable else {
+            XCTFail("John was not hittable")
+            return false
+        }
+        john.tap()
+        let chapter = webView.links["1"].firstMatch
+        guard chapter.waitForExistence(timeout: 60), chapter.isHittable else {
+            XCTFail("John chapter 1 was not accessible")
+            return false
+        }
+        chapter.tap()
+        let note = webView.staticTexts[fixtureNote.text].firstMatch
+        guard note.waitForExistence(timeout: 120), note.isHittable else {
+            XCTFail("John 1:\(fixtureNote.verse) note did not appear after reload")
+            return false
+        }
+        guard !webView.staticTexts["Invalid Date"].exists else {
+            XCTFail("A note timestamp was invalid")
+            return false
+        }
+        let reference = webView.staticTexts["1:\(fixtureNote.verse)"].firstMatch
+        let nextReference = webView.staticTexts["1:\(fixtureNote.verse + 1)"].firstMatch
+        let dates = webView.staticTexts.matching(
+            NSPredicate(format: "label MATCHES %@", "[0-9]{1,2}/[0-9]{1,2}/[0-9]{4}")
+        ).allElementsBoundByIndex
+        guard dates.contains(where: { date in
+            date.isHittable && date.frame.midY >= reference.frame.minY && date.frame.midY < nextReference.frame.minY
+        }) else {
+            XCTFail("John 1:\(fixtureNote.verse) note date was not visible")
+            return false
+        }
+        return true
+    }
+
+    private func verifyErrorReportingDisabled(in webView: XCUIElement, optionsButton: XCUIElement) -> Bool {
+        optionsButton.tap()
+        let errorReporting = webView.switches["Send error reports"].firstMatch
+        guard errorReporting.waitForExistence(timeout: 30), (errorReporting.value as? String) == "0" else {
+            XCTFail("Error reporting was not disabled after relaunch")
+            return false
+        }
+        let back = webView.buttons.matching(NSPredicate(format: "label ENDSWITH %@", "Back")).firstMatch
+        guard back.waitForExistence(timeout: 30), back.isHittable else {
+            XCTFail("Display options Back button was not accessible")
+            return false
+        }
+        back.tap()
+        let menuClosed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == NO"), object: errorReporting
+        )
+        guard XCTWaiter.wait(for: [menuClosed], timeout: 30) == .completed else {
+            XCTFail("Display options did not close")
+            return false
+        }
+        return true
+    }
+
+    private func verifyFixtureAnnotations(_ annotations: SmokeFixture.Annotations, in webView: XCUIElement) -> Bool {
+        let verses = Set(annotations.tags.flatMap { $0.verses } + annotations.notes.map { $0.verse }).sorted()
+        for verse in verses {
+            let reference = webView.staticTexts["1:\(verse)"].firstMatch
+            let nextReference = webView.staticTexts["1:\(verse + 1)"].firstMatch
+            guard reference.waitForExistence(timeout: 60), nextReference.waitForExistence(timeout: 30) else {
+                XCTFail("John 1:\(verse) boundaries were not found")
+                return false
+            }
+            for _ in 0..<8 {
+                let position = (reference.frame.midY - webView.frame.minY) / webView.frame.height
+                if position >= 0.12 && position <= 0.42 { break }
+                let startY: CGFloat = position < 0.12 ? 0.40 : 0.65
+                let endY: CGFloat = position < 0.12 ? 0.65 : 0.40
+                webView.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: startY)).press(
+                    forDuration: 0.1,
+                    thenDragTo: webView.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: endY)),
+                    withVelocity: .slow, thenHoldForDuration: 0.1
+                )
+            }
+            let top = reference.frame.minY
+            let bottom = nextReference.frame.minY
+            let expected = annotations.tags.filter { $0.verses.contains(verse) }.map { $0.title } +
+                annotations.notes.filter { $0.verse == verse }.map { $0.text }
+            for text in expected {
+                let candidates = webView.staticTexts.matching(identifier: text).allElementsBoundByIndex
+                guard candidates.contains(where: { candidate in
+                    candidate.isHittable && candidate.frame.midY >= top && candidate.frame.midY < bottom
+                }) else {
+                    XCTFail("Expected annotation \(text) was not visible on John 1:\(verse)")
+                    return false
+                }
+            }
+        }
+        return true
+    }
+
     func testFirstLaunchReachesPrivacyOptions() throws {
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
@@ -60,8 +392,11 @@ final class EzraSmokeUITests: XCTestCase {
         }
         XCTAssertEqual(app.state, .runningForeground, "App left the foreground during startup")
 
-        let crashReports = webView.switches["Send error reports"].firstMatch
-        guard crashReports.waitForExistence(timeout: 15) else {
+        let privacyDialog = webView.otherElements.matching(
+            NSPredicate(format: "label BEGINSWITH[c] %@", "Ezra Bible App - Confirm data privacy options")
+        ).firstMatch
+        let crashReports = privacyDialog.switches.firstMatch
+        guard crashReports.waitForExistence(timeout: 15), privacyDialog.switches.count == 1 else {
             XCTFail("Error reporting checkbox was not accessible")
             return
         }
@@ -111,8 +446,6 @@ final class EzraSmokeUITests: XCTestCase {
             XCTFail("Privacy options reappeared or the app left the foreground after relaunch")
             return
         }
-        print("EZRA_SMOKE_PASS privacy-relaunch")
-
         guard addTranslations.isHittable else {
             XCTFail("Add Bible translations button was not hittable")
             return
@@ -351,179 +684,38 @@ final class EzraSmokeUITests: XCTestCase {
             return
         }
 
-        let newTag = tagPanel.buttons["+"].firstMatch
-        guard newTag.waitForExistence(timeout: 30), newTag.isHittable else {
-            XCTFail("New tag control was not accessible")
-            return
+        for fixtureTag in fixture.annotationsFixture.tags {
+            guard !fixtureTag.title.isEmpty, !fixtureTag.verses.isEmpty,
+                createFixtureTag(fixtureTag, in: webView, tagPanel: tagPanel) else {
+                XCTFail("Could not create or assign fixture tag \(fixtureTag.title)")
+                return
+            }
         }
-        newTag.tap()
-        let tagDialog = webView.otherElements["New tag, web dialog"].firstMatch
-        guard tagDialog.waitForExistence(timeout: 30) else {
-            XCTFail("New tag dialog did not open")
-            return
-        }
-        let tagTitle = tagDialog.textFields.firstMatch
-        guard tagTitle.waitForExistence(timeout: 30), tagTitle.isHittable else {
-            XCTFail("New tag title field was not accessible")
-            return
-        }
-        let fixtureTag = fixture.annotationsFixture.tags[0]
-        guard !fixtureTag.title.isEmpty, !fixtureTag.verses.isEmpty else {
-            XCTFail("Shared smoke fixture contains an invalid tag")
-            return
-        }
-        tagTitle.tap()
-        tagTitle.typeText(fixtureTag.title)
-        let createTag = tagDialog.buttons["Create tag"].firstMatch
-        guard createTag.waitForExistence(timeout: 30), createTag.isHittable else {
-            XCTFail("Create tag button was not accessible")
-            return
-        }
-        createTag.tap()
-        let createdTag = tagPanel.buttons[fixtureTag.title].firstMatch
-        guard createdTag.waitForExistence(timeout: 60), createdTag.isHittable else {
-            XCTFail("Created fixture tag did not appear in the tag panel")
-            return
-        }
-
-        guard fixtureTag.verses.contains(1) else {
-            XCTFail("First fixture tag does not include John 1:1")
-            return
-        }
-        let verseStart = webView.staticTexts.matching(identifier: "In").allElementsBoundByIndex.first { candidate in
-            candidate.isHittable && abs(candidate.frame.midY - verseReference.frame.midY) <= verseReference.frame.height
-        }
-        guard let verseStart = verseStart else {
-            XCTFail("John 1:1 text was not accessible for selection")
-            return
-        }
-        verseStart.press(forDuration: 1.0)
-        guard createdTag.isHittable else {
-            XCTFail("Fixture tag was not accessible after selecting John 1:1")
-            return
-        }
-        createdTag.tap()
-        let assignedCount = tagPanel.buttons["(1 | 1)"].firstMatch
-        guard assignedCount.waitForExistence(timeout: 60), assignedCount.isHittable else {
-            XCTFail("Fixture tag was not assigned to John 1:1")
-            return
-        }
-
-        guard fixtureTag.verses.contains(2) else {
-            XCTFail("First fixture tag does not include John 1:2")
-            return
-        }
-        let secondReference = webView.staticTexts["1:2"].firstMatch
-        guard secondReference.waitForExistence(timeout: 30), secondReference.isHittable else {
-            XCTFail("John 1:2 reference was not accessible")
-            return
-        }
-        let secondVerseStart = webView.staticTexts.matching(identifier: "The same").allElementsBoundByIndex.first { candidate in
-            candidate.isHittable && abs(candidate.frame.midY - secondReference.frame.midY) <= secondReference.frame.height
-        }
-        guard let secondVerseStart = secondVerseStart else {
-            XCTFail("John 1:2 text was not accessible for selection")
-            return
-        }
-        secondVerseStart.press(forDuration: 1.0)
-        guard createdTag.isHittable else {
-            XCTFail("Fixture tag was not accessible after selecting John 1:2")
-            return
-        }
-        createdTag.tap()
-        let secondAssignedCount = tagPanel.buttons["(2 | 2)"].firstMatch
-        guard secondAssignedCount.waitForExistence(timeout: 60), secondAssignedCount.isHittable else {
-            XCTFail("Fixture tag was not assigned to John 1:2")
-            return
-        }
+        tagPanelButton.tap()
 
         let optionsButton = webView.staticTexts["\u{f013}"].firstMatch
         guard optionsButton.waitForExistence(timeout: 30), optionsButton.isHittable else {
             XCTFail("Display options control was not accessible")
             return
         }
-        optionsButton.tap()
-        let showNotes = webView.switches["Show notes"].firstMatch
-        guard showNotes.waitForExistence(timeout: 30) else {
-            XCTFail("Show notes switch was not accessible")
+        guard verifyErrorReportingDisabled(in: webView, optionsButton: optionsButton) else {
             return
         }
-        var notesEnabled = false
-        for _ in 0..<3 {
-            if (showNotes.value as? String) == "1" {
-                notesEnabled = true
-                break
-            }
-            showNotes.tap()
-            let enabled = XCTNSPredicateExpectation(
-                predicate: NSPredicate(format: "value == %@", "1"), object: showNotes
-            )
-            if XCTWaiter.wait(for: [enabled], timeout: 5) == .completed {
-                notesEnabled = true
-                break
-            }
-        }
-        guard notesEnabled else {
-            XCTFail("Show notes did not become enabled")
+        print("EZRA_SMOKE_PASS privacy-relaunch")
+        guard enableDisplayOption("Show notes", in: webView, optionsButton: optionsButton),
+            enableDisplayOption("Show note indicators", in: webView, optionsButton: optionsButton) else {
             return
         }
-
-        optionsButton.tap()
 
         let fixtureNotes = fixture.annotationsFixture.notes
         for fixtureNote in fixtureNotes {
-            let verseReference = webView.staticTexts["1:\(fixtureNote.verse)"].firstMatch
-            guard verseReference.waitForExistence(timeout: 30), verseReference.isHittable else {
-                XCTFail("John 1:\(fixtureNote.verse) reference was not accessible")
-                return
-            }
-
-            let noteIndicator = webView.buttons["Click to add a note 1:\(fixtureNote.verse)"].firstMatch
-            if !noteIndicator.waitForExistence(timeout: 15) {
-                for _ in 0..<8 where !noteIndicator.isHittable {
-                    webView.swipeUp()
-                }
-            }
-            guard noteIndicator.waitForExistence(timeout: 30), noteIndicator.isHittable else {
-                XCTFail("Note indicator for John 1:\(fixtureNote.verse) was not accessible")
-                return
-            }
-            noteIndicator.tap()
-
-            let noteEditor = webView.textViews.firstMatch
-            if !noteEditor.waitForExistence(timeout: 30) {
-                let fallbackEditor = webView.textFields.firstMatch
-                guard fallbackEditor.waitForExistence(timeout: 30), fallbackEditor.isHittable else {
-                    XCTFail("Note editor for John 1:\(fixtureNote.verse) was not accessible")
-                    return
-                }
-                fallbackEditor.tap()
-                fallbackEditor.typeText(fixtureNote.text)
-            } else {
-                guard noteEditor.isHittable else {
-                    XCTFail("Note editor for John 1:\(fixtureNote.verse) was not hittable")
-                    return
-                }
-                noteEditor.tap()
-                noteEditor.typeText(fixtureNote.text)
-            }
-
-            let saveNote = webView.links["Save"].firstMatch
-            guard saveNote.waitForExistence(timeout: 30), saveNote.isHittable else {
-                XCTFail("Save control for John 1:\(fixtureNote.verse) was not accessible")
-                return
-            }
-            saveNote.tap()
-
-            let savedNote = webView.staticTexts.matching(
-                NSPredicate(format: "label CONTAINS[c] %@", fixtureNote.text)
-            ).firstMatch
-            guard savedNote.waitForExistence(timeout: 60), savedNote.isHittable else {
-                XCTFail("Saved note for John 1:\(fixtureNote.verse) was not visible")
+            guard saveFixtureNote(fixtureNote, in: webView) else {
                 return
             }
         }
-
+        guard verifyFixtureAnnotations(fixture.annotationsFixture, in: webView) else {
+            return
+        }
         print("EZRA_SMOKE_PASS annotations-visible")
 
         app.terminate()
@@ -538,42 +730,10 @@ final class EzraSmokeUITests: XCTestCase {
             return
         }
 
-        let relaunchBookSelector = relaunchWebView.staticTexts["\u{f518}"].firstMatch
-        guard relaunchBookSelector.waitForExistence(timeout: 120), relaunchBookSelector.isHittable else {
-            XCTFail("Book selector was not accessible after annotation relaunch")
+        guard verifyFixtureAnnotations(fixture.annotationsFixture, in: relaunchWebView),
+            verifyReloadedNoteDate(fixtureNotes[0], in: relaunchWebView) else {
             return
         }
-        relaunchBookSelector.tap()
-        let relaunchJohn = relaunchWebView.links["John"].firstMatch
-        guard relaunchJohn.waitForExistence(timeout: 60), relaunchJohn.isHittable else {
-            XCTFail("John was not accessible after annotation relaunch")
-            return
-        }
-        relaunchJohn.tap()
-        let relaunchChapterOne = relaunchWebView.links["1"].firstMatch
-        guard relaunchChapterOne.waitForExistence(timeout: 60), relaunchChapterOne.isHittable else {
-            XCTFail("John chapter 1 was not accessible after annotation relaunch")
-            return
-        }
-        relaunchChapterOne.tap()
-
-        let persistedTag = relaunchWebView.staticTexts.matching(
-            NSPredicate(format: "label == %@", fixture.annotationsFixture.tags[0].title)
-        ).firstMatch
-        guard persistedTag.waitForExistence(timeout: 120), persistedTag.isHittable else {
-            XCTFail("First fixture tag was not visible after relaunch")
-            return
-        }
-        for fixtureNote in fixture.annotationsFixture.notes {
-            let persistedNote = relaunchWebView.staticTexts.matching(
-                NSPredicate(format: "label CONTAINS[c] %@", fixtureNote.text)
-            ).firstMatch
-            guard persistedNote.waitForExistence(timeout: 60), persistedNote.isHittable else {
-                XCTFail("Fixture note for John 1:\(fixtureNote.verse) was not visible after relaunch")
-                return
-            }
-        }
-
         print("EZRA_SMOKE_PASS annotations-relaunch")
     }
 }

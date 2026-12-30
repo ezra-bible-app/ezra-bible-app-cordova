@@ -2,9 +2,9 @@
 
 `scenarios.json` defines shared scenario IDs, expected outcomes, the chapter and
 annotation fixtures, and each platform's current implementation status. The
-Android runner uses both fixtures. The iOS test loads the shared annotation
-fixture and exercises first-tag creation and assignment to John 1:1 and 1:2; full
-annotation coverage is pending.
+Android and iOS runners use both fixtures. The iOS test creates each fixture tag,
+assigns its verses, saves both notes, and verifies visible annotations before
+and after a direct relaunch.
 A `required`
 scenario must emit `EZRA_SMOKE_PASS <id>` after its assertions pass. A
 `pending` scenario is not yet implemented and must not emit a pass marker.
@@ -43,8 +43,7 @@ The dump reflects the Android accessibility hierarchy, not the WebView DOM;
 HTML elements may be absent or grouped differently depending on their
 accessibility semantics. The Android smoke runner uses UI Automator only to
 identify a launcher ANR dialog, not to inspect app controls. Identical scenario
-outcomes therefore do not imply identical execution paths. iOS annotations and
-annotations after relaunch are still pending.
+outcomes therefore do not imply identical execution paths.
 
 Run the host-side checks with `node --test scripts/tests/smoke-contract.test.js
 scripts/tests/android-smoke-test.test.js hooks/__tests__/add_ios_ui_test_target.test.js`.

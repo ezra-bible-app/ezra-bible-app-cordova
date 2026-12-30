@@ -12,8 +12,12 @@ function fixture(t) {
     const platformRoot = path.join(root, 'platforms', 'ios');
     const projectDirectory = path.join(platformRoot, 'App.xcodeproj');
     fs.mkdirSync(projectDirectory, { recursive: true });
-    const templateProject = path.join(path.dirname(require.resolve('cordova-ios/package.json')),
-        'templates', 'project', '__PROJECT_NAME__.xcodeproj', 'project.pbxproj');
+    const templateRoot = path.join(path.dirname(require.resolve('cordova-ios/package.json')),
+        'templates', 'project');
+    const templateProject = ['__PROJECT_NAME__.xcodeproj', 'App.xcodeproj']
+        .map(name => path.join(templateRoot, name, 'project.pbxproj'))
+        .find(fs.existsSync);
+    assert.ok(templateProject, `Cordova iOS project template not found in ${templateRoot}`);
     const projectPath = path.join(projectDirectory, 'project.pbxproj');
     fs.writeFileSync(projectPath,
         fs.readFileSync(templateProject, 'utf8').replaceAll('__PROJECT_NAME__', 'App'));
@@ -141,6 +145,27 @@ test('adds the shared fixture to an existing UI-test target', (t) => {
     const fileReferences = project.hash.project.objects.PBXFileReference;
     assert.ok(resourcePhase.files.some(source =>
         fileReferences[buildFiles[source.value].fileRef].path.replace(/^"|"$/g, '') === 'EzraSmokeScenarios.json'));
+});
+
+test('repairs a missing app dependency on an existing UI-test target', (t) => {
+    const { projectPath, context } = fixture(t);
+    addIosUiTestTarget(context);
+    const oldProject = parsedProject(projectPath);
+    const targets = oldProject.pbxNativeTargetSection();
+    const testId = Object.entries(targets).find(([id, target]) => !id.endsWith('_comment') &&
+        target.name.replace(/^"|"$/g, '') === 'EzraSmokeUITests')[0];
+    const appId = Object.entries(targets).find(([id, target]) => !id.endsWith('_comment') &&
+        target.productType === '"com.apple.product-type.application"')[0];
+    targets[testId].dependencies = [];
+    delete oldProject.hash.project.objects.PBXContainerItemProxy;
+    delete oldProject.hash.project.objects.PBXTargetDependency;
+    fs.writeFileSync(projectPath, oldProject.writeSync());
+
+    addIosUiTestTarget(context);
+    const project = parsedProject(projectPath);
+    const dependencies = project.hash.project.objects.PBXTargetDependency;
+    assert.ok(project.pbxNativeTargetSection()[testId].dependencies.some(reference =>
+        dependencies[reference.value]?.target === appId));
 });
 
 test('fails before changing the project when the tracked Swift source is missing', (t) => {

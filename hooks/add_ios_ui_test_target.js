@@ -114,6 +114,9 @@ module.exports = function(context) {
     const appTarget = findApplicationTarget(project);
     if (!appTarget) throw new Error(`Application target not found in ${projectPath}`);
     const appId = appTarget.id;
+    const objects = project.hash.project.objects;
+    objects.PBXContainerItemProxy ||= {};
+    objects.PBXTargetDependency ||= {};
 
     let testTarget = findNativeTarget(project, TEST_NAME);
     let testId = testTarget ? testTarget.id : null;
@@ -127,9 +130,6 @@ module.exports = function(context) {
         const nativeTestTarget = project.pbxNativeTargetSection()[testId];
         nativeTestTarget.productType = `"${UI_TEST_PRODUCT_TYPE}"`;
 
-        const nativeAppTarget = project.pbxNativeTargetSection()[appId];
-        removeTargetDependency(project, nativeAppTarget, testId);
-        project.addTargetDependency(testId, [appId]);
         project.addTargetAttribute('TestTargetID', appId, testTarget);
 
         project.addBuildPhase([], 'PBXSourcesBuildPhase', 'Sources', testId);
@@ -145,6 +145,11 @@ module.exports = function(context) {
       }
 
     const nativeTestTarget = project.pbxNativeTargetSection()[testId];
+    removeTargetDependency(project, project.pbxNativeTargetSection()[appId], testId);
+    if (!(nativeTestTarget.dependencies || []).some(reference =>
+      objects.PBXTargetDependency[reference.value]?.target === appId)) {
+      project.addTargetDependency(testId, [appId]);
+    }
     const configList = project.pbxXCConfigurationList()[nativeTestTarget.buildConfigurationList];
     for (const reference of configList.buildConfigurations) {
         const buildConfiguration = project.pbxXCBuildConfigurationSection()[reference.value];
