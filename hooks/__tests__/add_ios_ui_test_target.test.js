@@ -21,6 +21,9 @@ function fixture(t) {
     fs.mkdirSync(testSourceDirectory, { recursive: true });
     fs.copyFileSync(path.resolve(__dirname, '../../tests/ios/EzraSmokeUITests.swift'),
         path.join(testSourceDirectory, 'EzraSmokeUITests.swift'));
+    fs.mkdirSync(path.join(root, 'tests', 'smoke'), { recursive: true });
+    fs.copyFileSync(path.resolve(__dirname, '../../tests/smoke/scenarios.json'),
+        path.join(root, 'tests', 'smoke', 'scenarios.json'));
     fs.writeFileSync(path.join(root, 'config.xml'), `<?xml version="1.0"?>
 <widget xmlns="http://www.w3.org/ns/widgets">
   <platform name="ios"><preference name="deployment-target" value="15.0" /></platform>
@@ -82,6 +85,13 @@ test('creates an idempotent UI-test target, app dependency and shared scheme', (
     assert.ok(sourcePhase);
     const buildFiles = project.hash.project.objects.PBXBuildFile;
     const fileReferences = project.hash.project.objects.PBXFileReference;
+    const resourcePhase = testTarget.buildPhases
+        .map(phase => project.hash.project.objects.PBXResourcesBuildPhase[phase.value])
+        .find(Boolean);
+    assert.ok(resourcePhase);
+    const fixtureReference = resourcePhase.files.map(source => fileReferences[buildFiles[source.value].fileRef])
+        .find(reference => reference.path.replace(/^"|"$/g, '') === 'EzraSmokeScenarios.json');
+    assert.ok(fixtureReference, 'Shared fixture must be included in the UI-test resources');
     for (const source of sourcePhase.files) {
         const buildFile = buildFiles[source.value];
         const fileReference = fileReferences[buildFile.fileRef];
@@ -93,10 +103,44 @@ test('creates an idempotent UI-test target, app dependency and shared scheme', (
     const firstProject = fs.readFileSync(projectPath, 'utf8');
     const trackedSource = path.join(root, 'tests', 'ios', 'EzraSmokeUITests.swift');
     const generatedSource = path.join(root, 'platforms', 'ios', 'EzraSmokeUITests.swift');
+    const trackedFixture = path.join(root, 'tests', 'smoke', 'scenarios.json');
+    const generatedFixture = path.join(root, 'platforms', 'ios', 'EzraSmokeScenarios.json');
     fs.appendFileSync(trackedSource, '\n// refreshed by prepare');
+    fs.appendFileSync(trackedFixture, '\n');
     addIosUiTestTarget(context);
     assert.equal(fs.readFileSync(projectPath, 'utf8'), firstProject);
     assert.equal(fs.readFileSync(generatedSource, 'utf8'), fs.readFileSync(trackedSource, 'utf8'));
+    assert.equal(fs.readFileSync(generatedFixture, 'utf8'), fs.readFileSync(trackedFixture, 'utf8'));
+});
+
+test('fails before changing the project when the shared fixture is missing', (t) => {
+    const { root, projectPath, context } = fixture(t);
+    fs.rmSync(path.join(root, 'tests', 'smoke', 'scenarios.json'));
+    const originalProject = fs.readFileSync(projectPath, 'utf8');
+    assert.throws(() => addIosUiTestTarget(context), /Shared smoke fixture not found/);
+    assert.equal(fs.readFileSync(projectPath, 'utf8'), originalProject);
+});
+
+test('adds the shared fixture to an existing UI-test target', (t) => {
+    const { projectPath, context } = fixture(t);
+    addIosUiTestTarget(context);
+    const oldProject = parsedProject(projectPath);
+    const testId = Object.entries(oldProject.pbxNativeTargetSection())
+        .find(([id, target]) => !id.endsWith('_comment') &&
+            target.name.replace(/^"|"$/g, '') === 'EzraSmokeUITests')[0];
+    oldProject.removeResourceFile('EzraSmokeScenarios.json', { target: testId }, oldProject.getFirstProject().firstProject.mainGroup);
+    fs.writeFileSync(projectPath, oldProject.writeSync());
+
+    addIosUiTestTarget(context);
+    const project = parsedProject(projectPath);
+    const target = project.pbxNativeTargetSection()[testId];
+    const resourcePhase = target.buildPhases
+        .map(phase => project.hash.project.objects.PBXResourcesBuildPhase[phase.value])
+        .find(Boolean);
+    const buildFiles = project.hash.project.objects.PBXBuildFile;
+    const fileReferences = project.hash.project.objects.PBXFileReference;
+    assert.ok(resourcePhase.files.some(source =>
+        fileReferences[buildFiles[source.value].fileRef].path.replace(/^"|"$/g, '') === 'EzraSmokeScenarios.json'));
 });
 
 test('fails before changing the project when the tracked Swift source is missing', (t) => {

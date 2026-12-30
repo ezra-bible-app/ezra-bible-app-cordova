@@ -1,7 +1,24 @@
+import Foundation
 import XCTest
 
 final class EzraSmokeUITests: XCTestCase {
     private let app = XCUIApplication()
+
+    private struct SmokeFixture: Decodable {
+        struct Annotations: Decodable {
+            struct Tag: Decodable {
+                let title: String
+                let verses: [Int]
+            }
+            struct Note: Decodable {
+                let verse: Int
+                let text: String
+            }
+            let tags: [Tag]
+            let notes: [Note]
+        }
+        let annotationsFixture: Annotations
+    }
 
     override func tearDownWithError() throws {
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -27,7 +44,7 @@ final class EzraSmokeUITests: XCTestCase {
         print("EZRA_SMOKE_PASS startup")
     }
 
-    func testFirstLaunchReachesPrivacyOptions() {
+    func testFirstLaunchReachesPrivacyOptions() throws {
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
 
@@ -310,5 +327,64 @@ final class EzraSmokeUITests: XCTestCase {
             previousRightEdge = word.frame.maxX
         }
         print("EZRA_SMOKE_PASS john-1")
+
+        let fixtureURL = try XCTUnwrap(
+            Bundle(for: EzraSmokeUITests.self).url(forResource: "EzraSmokeScenarios", withExtension: "json"),
+            "Shared smoke fixture was not included in the UI test bundle"
+        )
+        let fixture = try JSONDecoder().decode(SmokeFixture.self, from: Data(contentsOf: fixtureURL))
+        guard !fixture.annotationsFixture.tags.isEmpty, !fixture.annotationsFixture.notes.isEmpty else {
+            XCTFail("Shared smoke fixture has no tags or notes")
+            return
+        }
+
+        let tagPanelButton = webView.buttons["\u{f02c}"].firstMatch
+        guard tagPanelButton.waitForExistence(timeout: 30), tagPanelButton.isHittable else {
+            XCTFail("Tag panel control was not accessible")
+            return
+        }
+        tagPanelButton.tap()
+        let tagGroups = webView.links["Tag groups"].firstMatch
+        guard tagGroups.waitForExistence(timeout: 30), tagGroups.isHittable else {
+            XCTFail("Tag panel did not open")
+            return
+        }
+
+        let newTag = webView.descendants(matching: .any).matching(
+            NSPredicate(format: "label == %@", "New tag")
+        ).firstMatch
+        guard newTag.waitForExistence(timeout: 30), newTag.isHittable else {
+            XCTFail("New tag control was not accessible")
+            return
+        }
+        newTag.tap()
+        let tagDialog = webView.otherElements["New tag, web dialog"].firstMatch
+        guard tagDialog.waitForExistence(timeout: 30) else {
+            XCTFail("New tag dialog did not open")
+            return
+        }
+        let tagTitle = tagDialog.textFields.firstMatch
+        guard tagTitle.waitForExistence(timeout: 30), tagTitle.isHittable else {
+            XCTFail("New tag title field was not accessible")
+            return
+        }
+        let fixtureTag = fixture.annotationsFixture.tags[0]
+        guard !fixtureTag.title.isEmpty, !fixtureTag.verses.isEmpty else {
+            XCTFail("Shared smoke fixture contains an invalid tag")
+            return
+        }
+        tagTitle.tap()
+        tagTitle.typeText(fixtureTag.title)
+        let createTag = tagDialog.buttons["Create tag"].firstMatch
+        guard createTag.waitForExistence(timeout: 30), createTag.isHittable else {
+            XCTFail("Create tag button was not accessible")
+            return
+        }
+        createTag.tap()
+        let createdTag = webView.staticTexts[fixtureTag.title].firstMatch
+        guard createdTag.waitForExistence(timeout: 60), createdTag.isHittable else {
+            XCTFail("Created fixture tag did not appear in the tag panel")
+            return
+        }
     }
 }

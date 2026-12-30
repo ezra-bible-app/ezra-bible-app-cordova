@@ -4,6 +4,7 @@ const xcode = require('xcode');
 
 const APP_NAME = 'App';
 const TEST_NAME = 'EzraSmokeUITests';
+const FIXTURE_NAME = 'EzraSmokeScenarios.json';
 const TEST_BUNDLE_ID = 'net.ezrabibleapp.cordova.uitests';
 const UI_TEST_PRODUCT_TYPE = 'com.apple.product-type.bundle.ui-testing';
 
@@ -96,6 +97,10 @@ module.exports = function(context) {
     if (!fs.existsSync(trackedTestSource)) {
       throw new Error(`Tracked iOS UI test source not found: ${trackedTestSource}`);
     }
+    const trackedFixture = path.join(root, 'tests', 'smoke', 'scenarios.json');
+    if (!fs.existsSync(trackedFixture)) {
+      throw new Error(`Shared smoke fixture not found: ${trackedFixture}`);
+    }
 
     const { ConfigParser } = context.requireCordovaModule('cordova-common');
     const config = new ConfigParser(path.join(root, 'config.xml'));
@@ -114,6 +119,7 @@ module.exports = function(context) {
     let testId = testTarget ? testTarget.id : null;
     const testSourcePath = path.join(platformRoot, `${TEST_NAME}.swift`);
     fs.copyFileSync(trackedTestSource, testSourcePath);
+    fs.copyFileSync(trackedFixture, path.join(platformRoot, FIXTURE_NAME));
 
     if (!testId) {
         testTarget = project.addTarget(TEST_NAME, 'unit_test_bundle', TEST_NAME, TEST_BUNDLE_ID);
@@ -133,6 +139,10 @@ module.exports = function(context) {
         const mainGroup = project.getFirstProject().firstProject.mainGroup;
         project.addSourceFile(`${TEST_NAME}.swift`, { target: testId }, mainGroup);
     }
+
+      if (!project.hasFile(FIXTURE_NAME)) {
+        project.addResourceFile(FIXTURE_NAME, { target: testId }, project.getFirstProject().firstProject.mainGroup);
+      }
 
     const nativeTestTarget = project.pbxNativeTargetSection()[testId];
     const configList = project.pbxXCConfigurationList()[nativeTestTarget.buildConfigurationList];
