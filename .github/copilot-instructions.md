@@ -108,6 +108,7 @@ on macOS.
 - In the observed iOS tag panel, `Tag groups` is exposed as a `Button`, not a
   `Link`. The new-tag control contains a `+` button inside the `complementary`
   panel; its `New tag` HTML title was not present as an accessibility label.
+  A created tag title was also exposed as a `Button`, not `StaticText`.
 - Keep the XCTest/hook/app contract in tracked sources: put test steps in the
   Swift test, PBX target and scheme wiring in the `after_prepare` hook, and any
   app accessibility identifiers or readiness state in the shared app sources

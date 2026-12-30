@@ -380,7 +380,7 @@ final class EzraSmokeUITests: XCTestCase {
             return
         }
         createTag.tap()
-        let createdTag = webView.staticTexts[fixtureTag.title].firstMatch
+        let createdTag = tagPanel.buttons[fixtureTag.title].firstMatch
         guard createdTag.waitForExistence(timeout: 60), createdTag.isHittable else {
             XCTFail("Created fixture tag did not appear in the tag panel")
             return
