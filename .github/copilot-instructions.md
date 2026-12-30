@@ -100,6 +100,10 @@ on macOS.
   hierarchy after loading before relying on their XCTest roles or labels. A
   successful run exposed CrossWire as a `Switch` labeled `CrossWire (59)`
   (the count may change) and the navigation control as a `Next` menu item.
+- WebKit may expose one verse as multiple `StaticText` elements because of
+  SWORD markup. In the observed KJV John 1:1, the opening text is split into
+  `In`, `the beginning`, `was`, and `the Word`; a single-node sentence query
+  timed out even though the full verse was visible in the screenshot.
 - Keep the XCTest/hook/app contract in tracked sources: put test steps in the
   Swift test, PBX target and scheme wiring in the `after_prepare` hook, and any
   app accessibility identifiers or readiness state in the shared app sources

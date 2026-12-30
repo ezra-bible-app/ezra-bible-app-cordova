@@ -289,16 +289,25 @@ final class EzraSmokeUITests: XCTestCase {
             return
         }
         chapterOne.tap()
-        let verseText = webView.staticTexts.matching(
-            NSPredicate(format: "label CONTAINS[c] %@", "In the beginning was the Word")
-        ).firstMatch
-        guard verseText.waitForExistence(timeout: 120) else {
-            XCTFail("John 1:1 did not render in KJV")
+        let verseReference = webView.staticTexts["1:1"].firstMatch
+        guard verseReference.waitForExistence(timeout: 120), verseReference.isHittable else {
+            XCTFail("John 1:1 reference did not appear visibly")
             return
         }
-        guard verseText.isHittable else {
-            XCTFail("John 1:1 was not visible")
-            return
+
+        let verseRow = verseReference.frame
+        var previousRightEdge = verseRow.maxX
+        for fragment in ["In", "the beginning", "was", "the Word"] {
+            let candidates = webView.staticTexts.matching(identifier: fragment).allElementsBoundByIndex
+            guard let word = candidates.first(where: { candidate in
+                let frame = candidate.frame
+                return candidate.isHittable && abs(frame.midY - verseRow.midY) <= verseRow.height &&
+                    frame.minX >= previousRightEdge && frame.minX - previousRightEdge <= 30
+            }) else {
+                XCTFail("John 1:1 is missing visible text in order: \(fragment)")
+                return
+            }
+            previousRightEdge = word.frame.maxX
         }
         print("EZRA_SMOKE_PASS john-1")
     }
