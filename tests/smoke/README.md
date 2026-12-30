@@ -3,7 +3,7 @@
 `scenarios.json` defines shared scenario IDs, expected outcomes, the chapter and
 annotation fixtures, and each platform's current implementation status. The
 Android runner uses both fixtures. The iOS test loads the shared annotation
-fixture and exercises first-tag creation and assignment to John 1:1; full
+fixture and exercises first-tag creation and assignment to John 1:1 and 1:2; full
 annotation coverage is pending.
 A `required`
 scenario must emit `EZRA_SMOKE_PASS <id>` after its assertions pass. A

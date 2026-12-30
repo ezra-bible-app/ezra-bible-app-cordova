@@ -408,5 +408,33 @@ final class EzraSmokeUITests: XCTestCase {
             XCTFail("Fixture tag was not assigned to John 1:1")
             return
         }
+
+        guard fixtureTag.verses.contains(2) else {
+            XCTFail("First fixture tag does not include John 1:2")
+            return
+        }
+        let secondReference = webView.staticTexts["1:2"].firstMatch
+        guard secondReference.waitForExistence(timeout: 30), secondReference.isHittable else {
+            XCTFail("John 1:2 reference was not accessible")
+            return
+        }
+        let secondVerseStart = webView.staticTexts.matching(identifier: "The same").allElementsBoundByIndex.first { candidate in
+            candidate.isHittable && abs(candidate.frame.midY - secondReference.frame.midY) <= secondReference.frame.height
+        }
+        guard let secondVerseStart = secondVerseStart else {
+            XCTFail("John 1:2 text was not accessible for selection")
+            return
+        }
+        secondVerseStart.press(forDuration: 1.0)
+        guard createdTag.isHittable else {
+            XCTFail("Fixture tag was not accessible after selecting John 1:2")
+            return
+        }
+        createdTag.tap()
+        let secondAssignedCount = tagPanel.buttons["(2 | 2)"].firstMatch
+        guard secondAssignedCount.waitForExistence(timeout: 60), secondAssignedCount.isHittable else {
+            XCTFail("Fixture tag was not assigned to John 1:2")
+            return
+        }
     }
 }
