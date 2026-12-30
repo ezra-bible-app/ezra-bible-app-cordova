@@ -147,12 +147,23 @@ jobs:
             -only-testing:EzraSmokeUITests/EzraSmokeUITests 2>&1 | tee smoke-test-output/ios-smoke.log
           node scripts/smoke-contract.js ios smoke-test-output/ios-smoke.log
 
-      - name: Capture simulator screenshot
+      - name: Export test screenshot
         if: always()
         run: |
           mkdir -p smoke-test-output
-          if [[ -n "${IOS_UDID:-}" ]]; then
+          rm -f smoke-test-output/screenshot.png
+          result_bundle="smoke-test-output/ios-ui-tests-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.xcresult"
+          attachments=$(mktemp -d "${RUNNER_TEMP}/ezra-ios-attachments.XXXXXX")
+          trap 'rm -rf "$attachments"' EXIT
+          if [[ -d "$result_bundle" ]] && \
+              xcrun xcresulttool export attachments --path "$result_bundle" --output-path "$attachments" && \
+              node scripts/select-ios-smoke-screenshot.js "$attachments" smoke-test-output/screenshot.png; then
+            echo "Exported XCTest screenshot."
+          elif [[ -n "${IOS_UDID:-}" ]]; then
+            echo "XCTest screenshot unavailable; capturing the current Simulator screen."
             xcrun simctl io "$IOS_UDID" screenshot smoke-test-output/screenshot.png || true
+          else
+            echo "No XCTest screenshot or Simulator available."
           fi
 
       - name: Remove smoke-test simulator
