@@ -1,14 +1,14 @@
 // iOS smoke test: installs the debug app on a Simulator, waits for the app to
 // start, installs the KJV from CrossWire, and checks tags and notes.
 //
-// Usage: node scripts/ios-smoke-test.js [path/to/*.app] [simulator-udid]
+// Usage: node tests/ios/smoke-test.js [path/to/*.app] [simulator-udid]
 
 const { execFileSync, spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
 const PACKAGE = 'net.ezrabibleapp.cordova';
-const root = path.resolve(__dirname, '..');
+const root = path.resolve(__dirname, '../..');
 const outputDir = path.join(root, 'smoke-test-output');
 
 let udid;

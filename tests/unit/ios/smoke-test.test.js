@@ -4,7 +4,7 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { checkTagsAndNotes, showTagsAndNotes, findAppBundle } = require('../ios-smoke-test.js');
+const { checkTagsAndNotes, showTagsAndNotes, findAppBundle } = require('../../ios/smoke-test.js');
 
 function makeWebView({ missingTag = false, missingNote = false, failCreate = false } = {}) {
   const tags = {};

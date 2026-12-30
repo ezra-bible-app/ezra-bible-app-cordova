@@ -4,7 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const xcode = require('xcode');
-const updateDeploymentTarget = require('../update_ios_deployment_target');
+const updateDeploymentTarget = require('../../../hooks/update_ios_deployment_target');
 
 function fixture(t, target) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cordova-ios-target-'));

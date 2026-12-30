@@ -15,8 +15,8 @@ fail the job; pending scenarios are reported, not counted as passes. To fail on
 pending scenarios as well, run:
 
 ```sh
-node scripts/smoke-contract.js android smoke-test-output/android-smoke.log --strict-parity
-node scripts/smoke-contract.js ios smoke-test-output/ios-smoke.log --strict-parity
+node tests/smoke-contract.js android smoke-test-output/android-smoke.log --strict-parity
+node tests/smoke-contract.js ios smoke-test-output/ios-smoke.log --strict-parity
 ```
 
 Use a disposable emulator or Simulator: these tests change privacy settings and
@@ -45,6 +45,5 @@ accessibility semantics. The Android smoke runner uses UI Automator only to
 identify a launcher ANR dialog, not to inspect app controls. Identical scenario
 outcomes therefore do not imply identical execution paths.
 
-Run the host-side checks with `node --test scripts/tests/smoke-contract.test.js
-scripts/tests/android-smoke-test.test.js hooks/__tests__/add_ios_ui_test_target.test.js`.
+Run the host-side checks with `node --test tests/unit/*/*.test.js`.
 They do not replace device or Simulator runs.

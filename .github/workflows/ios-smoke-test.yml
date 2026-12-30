@@ -146,7 +146,7 @@ jobs:
             -resultBundlePath "smoke-test-output/ios-ui-tests-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.xcresult" \
             -parallel-testing-enabled NO \
             -only-testing:EzraSmokeUITests/EzraSmokeUITests 2>&1 | tee smoke-test-output/ios-smoke.log
-          node scripts/smoke-contract.js ios smoke-test-output/ios-smoke.log
+          node tests/smoke-contract.js ios smoke-test-output/ios-smoke.log
 
       - name: Export test screenshot
         if: always()
@@ -158,7 +158,7 @@ jobs:
           trap 'rm -rf "$attachments"' EXIT
           if [[ -d "$result_bundle" ]] && \
               xcrun xcresulttool export attachments --path "$result_bundle" --output-path "$attachments" && \
-              node scripts/select-ios-smoke-screenshot.js "$attachments" smoke-test-output/screenshot.png; then
+              node tests/ios/select-smoke-screenshot.js "$attachments" smoke-test-output/screenshot.png; then
             echo "Exported XCTest screenshot."
           elif [[ -n "${IOS_UDID:-}" ]]; then
             echo "XCTest screenshot unavailable; capturing the current Simulator screen."

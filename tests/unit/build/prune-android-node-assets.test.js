@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
-const { pruneDropbox } = require('../prune-android-node-assets.js');
+const { pruneDropbox } = require('../../../scripts/prune-android-node-assets.js');
 
 function fixture(t, manifest) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ezra-prune-test-'));

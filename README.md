@@ -199,15 +199,15 @@ discard warm-up launches after installation, and alternate variant order.
 ## Smoke testing
 
 The shared smoke contract is defined in
-[`tests/smoke/scenarios.json`](tests/smoke/scenarios.json). Both platform
+[`tests/scenarios.json`](tests/scenarios.json). Both platform
 workflows build a disposable app, run platform-specific assertions and verify
-resulting markers with `scripts/smoke-contract.js`. Pending scenarios are
+resulting markers with `tests/smoke-contract.js`. Pending scenarios are
 reported but do not count as passes; use `--strict-parity` to fail if any
 pending scenario is present.
 
 ```sh
-node scripts/smoke-contract.js android smoke-test-output/android-smoke.log --strict-parity
-node scripts/smoke-contract.js ios smoke-test-output/ios-smoke.log --strict-parity
+node tests/smoke-contract.js android smoke-test-output/android-smoke.log --strict-parity
+node tests/smoke-contract.js ios smoke-test-output/ios-smoke.log --strict-parity
 ```
 
 Smoke tests change privacy settings and app data. Use an emulator or Simulator
@@ -225,7 +225,7 @@ To run locally with Node.js 22 or newer:
 
 ```sh
 EZRA_ANDROID_X86_64=1 ./build.sh -p android
-node scripts/android-smoke-test.js
+node tests/android/smoke-test.js
 ```
 
 The local test removes the app installation from the emulator, including its
@@ -234,7 +234,7 @@ is written to `smoke-test-output/`. The runner drives the debuggable WebView
 through Chrome DevTools Protocol, using JavaScript/DOM checks and backend IPC;
 it does not query the Android native accessibility hierarchy. For a manual
 accessibility dump on a disposable emulator, see
-[`tests/smoke/README.md`](tests/smoke/README.md).
+[`tests/README.md`](tests/README.md).
 
 ### iOS smoke test
 
@@ -270,9 +270,7 @@ Run the platform-independent host checks for the test contract and hook fixtures
 with:
 
 ```sh
-node --test scripts/tests/smoke-contract.test.js \
-  scripts/tests/android-smoke-test.test.js \
-  hooks/__tests__/add_ios_ui_test_target.test.js
+node --test tests/unit/*/*.test.js
 ```
 
 These checks do not replace Android or iOS device and Simulator runs.

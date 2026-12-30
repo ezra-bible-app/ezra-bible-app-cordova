@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const spec = require('../tests/smoke/scenarios.json');
+const spec = require('./scenarios.json');
 const marker = 'EZRA_SMOKE_PASS ';
 
 function verifyResults(contract, platform, log, strictParity = false) {
@@ -40,7 +40,7 @@ if (require.main === module) {
   try {
     const [platform, logFile, option] = process.argv.slice(2);
     if (!logFile || (option && option !== '--strict-parity')) {
-      throw new Error('Usage: node scripts/smoke-contract.js <android|ios> <log-file> [--strict-parity]');
+      throw new Error('Usage: node tests/smoke-contract.js <android|ios> <log-file> [--strict-parity]');
     }
     const result = verifyResults(spec, platform, fs.readFileSync(path.resolve(logFile), 'utf8'), option === '--strict-parity');
     console.log(`${platform}: ${result.passed.length} required smoke scenarios passed`);

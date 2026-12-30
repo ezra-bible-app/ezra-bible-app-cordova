@@ -27,7 +27,7 @@ function selectScreenshot(manifest, directory) {
 if (require.main === module) {
   try {
     const [directory, destination] = process.argv.slice(2);
-    if (!directory || !destination) throw new Error('Usage: node scripts/select-ios-smoke-screenshot.js <attachments-directory> <destination>');
+    if (!directory || !destination) throw new Error('Usage: node tests/ios/select-smoke-screenshot.js <attachments-directory> <destination>');
     const manifest = JSON.parse(fs.readFileSync(path.join(directory, 'manifest.json'), 'utf8'));
     const source = selectScreenshot(manifest, directory);
     fs.copyFileSync(source, destination);

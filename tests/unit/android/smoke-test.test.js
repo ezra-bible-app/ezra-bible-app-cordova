@@ -1,8 +1,8 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const vm = require('node:vm');
-const { checkTagsAndNotes, showTagsAndNotes, dismissLauncherAnr, checkPrivacyAfterRelaunch, checkChapter, checkAnnotationsAfterRelaunch } = require('../android-smoke-test.js');
-const { chapterFixture, annotationsFixture } = require('../../tests/smoke/scenarios.json');
+const { checkTagsAndNotes, showTagsAndNotes, dismissLauncherAnr, checkPrivacyAfterRelaunch, checkChapter, checkAnnotationsAfterRelaunch } = require('../../android/smoke-test.js');
+const { chapterFixture, annotationsFixture } = require('../../scenarios.json');
 
 test('loads and verifies the chapter defined in the shared fixture', async () => {
   const calls = [];

@@ -97,7 +97,7 @@ module.exports = function(context) {
     if (!fs.existsSync(trackedTestSource)) {
       throw new Error(`Tracked iOS UI test source not found: ${trackedTestSource}`);
     }
-    const trackedFixture = path.join(root, 'tests', 'smoke', 'scenarios.json');
+    const trackedFixture = path.join(root, 'tests', 'scenarios.json');
     if (!fs.existsSync(trackedFixture)) {
       throw new Error(`Shared smoke fixture not found: ${trackedFixture}`);
     }

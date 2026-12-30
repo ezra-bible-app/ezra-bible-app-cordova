@@ -2,16 +2,16 @@
 // start, installs the KJV from CrossWire, displays John 1 and saves tags and notes.
 // The app's WebView is driven through the Chrome DevTools protocol (Node >= 22).
 //
-// Usage: node scripts/android-smoke-test.js [path/to/app-debug.apk]
+// Usage: node tests/android/smoke-test.js [path/to/app-debug.apk]
 // WARNING: an existing installation of the app on the emulator gets removed.
 
 const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
-const { chapterFixture, annotationsFixture } = require('../tests/smoke/scenarios.json');
+const { chapterFixture, annotationsFixture } = require('../scenarios.json');
 
 const PACKAGE = 'net.ezrabibleapp.cordova';
-const root = path.resolve(__dirname, '..');
+const root = path.resolve(__dirname, '../..');
 const apk = path.resolve(process.argv[2] ||
   path.join(root, 'platforms/android/app/build/outputs/apk/debug/app-debug.apk'));
 const outputDir = path.join(root, 'smoke-test-output');

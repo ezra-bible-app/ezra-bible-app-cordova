@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { verifyResults } = require('../smoke-contract');
+const { verifyResults } = require('../../smoke-contract');
 
 const spec = { version: 1, scenarios: [
   { id: 'startup', outcome: 'App starts', android: 'required', ios: 'required' },

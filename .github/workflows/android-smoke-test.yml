@@ -99,8 +99,8 @@ jobs:
           # Each line of "script" runs in a separate shell
           script: |
             mkdir -p smoke-test-output
-            bash -o pipefail -c 'node scripts/android-smoke-test.js 2>&1 | tee smoke-test-output/android-smoke.log'
-            node scripts/smoke-contract.js android smoke-test-output/android-smoke.log
+            bash -o pipefail -c 'node tests/android/smoke-test.js 2>&1 | tee smoke-test-output/android-smoke.log'
+            node tests/smoke-contract.js android smoke-test-output/android-smoke.log
 
       # Not zipped, so that it can be viewed directly. The artifact is named after
       # the file.

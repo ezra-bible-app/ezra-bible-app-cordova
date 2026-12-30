@@ -4,7 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { test } = require('node:test');
-const { selectScreenshot } = require('../select-ios-smoke-screenshot');
+const { selectScreenshot } = require('../../ios/select-smoke-screenshot');
 
 test('selects the first-run teardown screenshot instead of unrelated attachments', t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ezra-screenshot-test-'));
@@ -44,7 +44,7 @@ test('copies the selected attachment when invoked from the workflow', t => {
     testIdentifier: 'EzraSmokeUITests/testFirstLaunchReachesPrivacyOptions()',
     attachments: [{ suggestedHumanReadableName: 'Ezra app screen.png', exportedFileName: 'exported.png' }]
   }]));
-  const result = spawnSync(process.execPath, [path.join(__dirname, '../select-ios-smoke-screenshot.js'), directory, destination], { encoding: 'utf8' });
+  const result = spawnSync(process.execPath, [path.join(__dirname, '../../ios/select-smoke-screenshot.js'), directory, destination], { encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(fs.readFileSync(destination, 'utf8'), 'test image');
 });
@@ -52,10 +52,10 @@ test('copies the selected attachment when invoked from the workflow', t => {
 test('workflow exports the test attachment and falls back when export fails', t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ezra-screenshot-workflow-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
-  fs.mkdirSync(path.join(directory, 'scripts'));
+  fs.mkdirSync(path.join(directory, 'tests', 'ios'), { recursive: true });
   fs.mkdirSync(path.join(directory, 'bin'));
   fs.mkdirSync(path.join(directory, 'smoke-test-output', 'ios-ui-tests-42-1.xcresult'), { recursive: true });
-  fs.copyFileSync(path.join(__dirname, '../select-ios-smoke-screenshot.js'), path.join(directory, 'scripts/select-ios-smoke-screenshot.js'));
+  fs.copyFileSync(path.join(__dirname, '../../ios/select-smoke-screenshot.js'), path.join(directory, 'tests/ios/select-smoke-screenshot.js'));
   fs.writeFileSync(path.join(directory, 'bin/xcrun'), `#!/usr/bin/env node
 const fs = require('fs');
 const path = require('path');
@@ -72,7 +72,7 @@ if (args[0] === 'xcresulttool') {
   fs.writeFileSync(args[args.length - 1], 'simulator fallback');
 } else process.exit(1);
 `, { mode: 0o755 });
-  const workflow = fs.readFileSync(path.join(__dirname, '../../.github/workflows/ios-smoke-test.yml'), 'utf8');
+  const workflow = fs.readFileSync(path.join(__dirname, '../../../.github/workflows/ios-smoke-test.yml'), 'utf8');
   const match = workflow.match(/      - name: Export test screenshot\n        if: always\(\)\n        run: \|\n((?:          .*\n|\n)+)/);
   assert.ok(match, 'Screenshot export workflow step was not found');
   const script = match[1].replace(/^          /gm, '');

@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const fixKeyboardHeader = require('../fix_ios_keyboard_header');
+const fixKeyboardHeader = require('../../../hooks/fix_ios_keyboard_header');
 
 function fixture(t) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cordova-ios-keyboard-'));

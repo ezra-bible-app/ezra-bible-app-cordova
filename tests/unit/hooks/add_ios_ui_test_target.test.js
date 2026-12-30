@@ -4,7 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const xcode = require('xcode');
-const addIosUiTestTarget = require('../add_ios_ui_test_target');
+const addIosUiTestTarget = require('../../../hooks/add_ios_ui_test_target');
 
 function fixture(t) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cordova-ios-ui-test-'));
@@ -23,11 +23,10 @@ function fixture(t) {
         fs.readFileSync(templateProject, 'utf8').replaceAll('__PROJECT_NAME__', 'App'));
     const testSourceDirectory = path.join(root, 'tests', 'ios');
     fs.mkdirSync(testSourceDirectory, { recursive: true });
-    fs.copyFileSync(path.resolve(__dirname, '../../tests/ios/EzraSmokeUITests.swift'),
+    fs.copyFileSync(path.resolve(__dirname, '../../ios/EzraSmokeUITests.swift'),
         path.join(testSourceDirectory, 'EzraSmokeUITests.swift'));
-    fs.mkdirSync(path.join(root, 'tests', 'smoke'), { recursive: true });
-    fs.copyFileSync(path.resolve(__dirname, '../../tests/smoke/scenarios.json'),
-        path.join(root, 'tests', 'smoke', 'scenarios.json'));
+    fs.copyFileSync(path.resolve(__dirname, '../../scenarios.json'),
+        path.join(root, 'tests', 'scenarios.json'));
     fs.writeFileSync(path.join(root, 'config.xml'), `<?xml version="1.0"?>
 <widget xmlns="http://www.w3.org/ns/widgets">
   <platform name="ios"><preference name="deployment-target" value="15.0" /></platform>
@@ -107,7 +106,7 @@ test('creates an idempotent UI-test target, app dependency and shared scheme', (
     const firstProject = fs.readFileSync(projectPath, 'utf8');
     const trackedSource = path.join(root, 'tests', 'ios', 'EzraSmokeUITests.swift');
     const generatedSource = path.join(root, 'platforms', 'ios', 'EzraSmokeUITests.swift');
-    const trackedFixture = path.join(root, 'tests', 'smoke', 'scenarios.json');
+    const trackedFixture = path.join(root, 'tests', 'scenarios.json');
     const generatedFixture = path.join(root, 'platforms', 'ios', 'EzraSmokeScenarios.json');
     fs.appendFileSync(trackedSource, '\n// refreshed by prepare');
     fs.appendFileSync(trackedFixture, '\n');
@@ -119,7 +118,7 @@ test('creates an idempotent UI-test target, app dependency and shared scheme', (
 
 test('fails before changing the project when the shared fixture is missing', (t) => {
     const { root, projectPath, context } = fixture(t);
-    fs.rmSync(path.join(root, 'tests', 'smoke', 'scenarios.json'));
+    fs.rmSync(path.join(root, 'tests', 'scenarios.json'));
     const originalProject = fs.readFileSync(projectPath, 'utf8');
     assert.throws(() => addIosUiTestTarget(context), /Shared smoke fixture not found/);
     assert.equal(fs.readFileSync(projectPath, 'utf8'), originalProject);
