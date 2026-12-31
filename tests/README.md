@@ -63,6 +63,6 @@ replaces their tags and notes on each run and installs the translation from
 CrossWire on first use. Logs are in `smoke-test-output/screenshots/logs`.
 
 `npm run screenshot:ios-set` generates every combination listed in
-`scripts/ios/screenshots.json` into `smoke-test-output/release-screenshots`.
+`scripts/ios/screenshots.json` into `screenshots/`.
 Pushing a final release tag (e.g. `1.21.0`) runs it on CI, which uploads the
 images as a workflow artifact.

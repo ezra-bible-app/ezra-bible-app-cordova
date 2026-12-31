@@ -6,7 +6,7 @@ const { parseArgs } = require('util');
 const { parseOptions } = require('./screenshot');
 
 const ROOT = path.resolve(__dirname, '../..');
-const OUTPUT = path.join(ROOT, 'smoke-test-output', 'release-screenshots');
+const OUTPUT = path.join(ROOT, 'screenshots');
 
 /** Expands the set into one screenshot.js argument list per image. */
 function planRuns(set, { fresh = false, outputDirectory = OUTPUT } = {}) {

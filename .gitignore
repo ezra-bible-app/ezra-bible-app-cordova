@@ -24,3 +24,5 @@ package-lock.json
 sourcemaps/
 
 smoke-test-output/
+
+screenshots/

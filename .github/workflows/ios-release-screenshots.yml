@@ -46,7 +46,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: ios-screenshots-${{ github.ref_name }}
-          path: smoke-test-output/release-screenshots
+          path: screenshots
           if-no-files-found: error
 
       - name: Upload logs
