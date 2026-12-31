@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 const { execFileSync } = require('child_process');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const {
     parseOptions: parseSharedOptions, parseReference, parseRenderedChapter,
@@ -82,7 +81,10 @@ class WebView {
         this.exceptions = [];
         socket.addEventListener('message', ({ data }) => this.onMessage(JSON.parse(data)));
         socket.addEventListener('close', () => {
-            for (const { reject } of this.pending.values()) reject(new Error('DevTools connection closed'));
+            for (const { reject, timer } of this.pending.values()) {
+                clearTimeout(timer);
+                reject(new Error('DevTools connection closed'));
+            }
             this.pending.clear();
         });
     }
@@ -118,7 +120,15 @@ class WebView {
         return response.result.value;
     }
     async waitFor(description, expression, timeoutMs = 60000) {
-        return waitFor(description, () => this.evaluate(expression), timeoutMs);
+        return waitFor(description, async () => {
+            try {
+                this.checkExceptions();
+                return await this.evaluate(expression);
+            } catch (error) {
+                error.fatal = true;
+                throw error;
+            }
+        }, timeoutMs);
     }
     checkExceptions() {
         if (this.exceptions.length) throw new Error(`Uncaught exception in the WebView:\n${this.exceptions.join('\n')}`);
@@ -149,6 +159,8 @@ async function startApp() {
     const webView = await connect();
     await webView.waitFor('startup to complete',
         'Boolean(window.isStartupCompleted && window.isStartupCompleted())', 300000);
+    const dbResult = await webView.evaluate('window.cordovaBackendReady', 60000);
+    if (!(dbResult >= 0)) throw new Error(`Database initialization failed with result ${dbResult}`);
     return webView;
 }
 
@@ -159,6 +171,7 @@ async function confirmPrivacyOptions(webView) {
         await ipcSettings.set('sendCrashReports', false);
         document.querySelector('.privacy-options-dialog .ui-dialog-buttonpane button').click();
     })()`);
+    await webView.waitFor('privacy options to be saved', `ipcSettings.get('firstStartDone', false)`);
 }
 
 async function installModule(webView, options) {
@@ -187,16 +200,29 @@ async function preparePage(webView, options) {
         await ipcSettings.set('bookLoadingMode', 'open-chapters-all-books');
         await ipcSettings.set('bibleTranslation', ${JSON.stringify(options.translation)});
         await ipcNsi.refreshLocalModuleSnapshot();
+        app_controller.tab_controller.setBibleTranslationId(${JSON.stringify(options.translation)});
+        await app_controller.tab_controller.refreshBibleTranslations();
+        document.querySelectorAll('.ui-dialog-titlebar-close').forEach(button => {
+            if (button.getClientRects().length > 0) button.click();
+        });
     })()`);
 }
 
 async function renderChapter(webView, options) {
     const { book, chapter } = options.passage;
-    await webView.evaluate(`app_controller.text_controller.loadBook(
-        ${JSON.stringify(book)}, ${JSON.stringify(book)}, ${JSON.stringify(book)}, true, ${chapter})`, 60000);
+    const loaded = await webView.evaluate(`app_controller.text_controller.loadBook(
+        ${JSON.stringify(book)}, ${JSON.stringify(book)}, ${JSON.stringify(book)}, true, ${chapter})`, 120000);
+    if (!loaded) throw new Error(`Could not load ${book} ${chapter} in ${options.translation}`);
     await webView.waitFor(`${book} ${chapter} to be displayed`, `(() => {
-        const boxes = document.querySelectorAll('.verse-box[verse-bible-book-short="${book}"]');
-        return boxes.length > 0 && Array.from(boxes).some(box => box.getClientRects().length > 0);
+        const tab = app_controller.tab_controller.getTab();
+        if (!tab || tab.getBibleTranslationId() !== ${JSON.stringify(options.translation)} ||
+            tab.getBook() !== ${JSON.stringify(book)} || tab.getChapter() !== ${chapter}) return false;
+        const tabElement = document.getElementById(tab.elementId);
+        return Boolean(tabElement && Array.from(tabElement.querySelectorAll('.verse-box')).some(box =>
+            box.getAttribute('verse-bible-book-short') === ${JSON.stringify(book)} &&
+            box.getClientRects().length > 0 &&
+            Array.from(box.querySelectorAll('a.nav[name]')).some(anchor =>
+                new RegExp(${JSON.stringify(` ${book} ${chapter}:\\d+$`)}).test(anchor.getAttribute('name')))));
     })()`, 300000);
 }
 
@@ -210,20 +236,36 @@ async function seedAnnotations(webView, options) {
             if (!result?.success || !result.dbObject?.id) throw new Error('Could not create tag ' + tags[index]);
             created.set(tags[index], result.dbObject.id);
         }
+        const tabElement = document.getElementById(app_controller.tab_controller.getTab().elementId);
+        const boxes = Array.from(tabElement.querySelectorAll('.verse-box'));
         const verses = new Map();
         for (const assignment of assignments) {
             if (!verses.has(assignment.verse)) {
+                const suffix = ' ' + ${JSON.stringify(options.passage.book)} + ' ' +
+                    ${options.passage.chapter} + ':' + assignment.verse;
+                const box = boxes.find(candidate => Array.from(candidate.querySelectorAll('a.nav[name]'))
+                    .some(anchor => anchor.getAttribute('name').endsWith(suffix)));
+                if (!box) throw new Error('Verse not found: ' + suffix.trim());
+                const absolute = Number(box.getAttribute('abs-verse-nr'));
+                const reference = box.getAttribute('verse-reference-id');
+                if (!Number.isInteger(absolute) || absolute <= 0 || !/^(eng|heb)-/.test(reference || '')) {
+                    throw new Error('Invalid rendered verse identity: ' + suffix.trim());
+                }
                 verses.set(assignment.verse, {
+                    versification: reference.startsWith('eng-') ? 'ENGLISH' : 'HEBREW',
+                    object: {
                     _bibleBookShortTitle: ${JSON.stringify(options.passage.book)},
                     _bibleBookId: ${JSON.stringify(options.passage.book.toLowerCase())},
-                    _absoluteVerseNr: assignment.verse,
+                    _absoluteVerseNr: absolute,
                     _chapter: ${options.passage.chapter},
                     _verseNr: assignment.verse,
                     _isBookNoteVerse: false
+                    }
                 });
             }
+            const verse = verses.get(assignment.verse);
             const tagged = await ipcDb._ipcRenderer.call('db_updateTagsOnVerses',
-                created.get(assignment.tag), [verses.get(assignment.verse)], 'ENGLISH', 'add');
+                created.get(assignment.tag), [verse.object], verse.versification, 'add');
             if (!tagged?.success) throw new Error('Could not assign tag ' + assignment.tag);
         }
     })()`, 120000);
@@ -235,21 +277,55 @@ async function applyScreenshotLayout(webView, options) {
     await webView.evaluate(`(async () => {
         await ipcSettings.set('showTags', true);
         const option = document.getElementById('showTagsOption');
-        if (option?.setOptionChecked) await option.setOptionChecked();
-        app_controller.optionsMenu?.showOrHideVerseTagsBasedOnOption();
+        if (!option?.setOptionChecked) throw new Error('Show tags option not found');
+        await option.setOptionChecked();
+        app_controller.optionsMenu.showOrHideVerseTagsBasedOnOption();
+        const tabElement = document.getElementById(app_controller.tab_controller.getTab().elementId);
+        const findVerse = verse => {
+            const suffix = ' ' + ${JSON.stringify(options.passage.book)} + ' ' +
+                ${options.passage.chapter} + ':' + verse;
+            const box = Array.from(tabElement.querySelectorAll('.verse-box')).find(candidate =>
+                Array.from(candidate.querySelectorAll('a.nav[name]'))
+                    .some(anchor => anchor.getAttribute('name').endsWith(suffix)));
+            if (!box) throw new Error('Verse not found: ' + suffix.trim());
+            return box;
+        };
         ${options.scrollTo ? `{
-            const box = document.querySelector('.verse-box[abs-verse-nr="${options.scrollTo}"]');
-            box?.scrollIntoView({block: 'start'});
+            const box = findVerse(${options.scrollTo});
+            box.scrollIntoView({block: 'start'});
         }` : ''}
         ${options.selectedVerse ? `{
-            const box = document.querySelector('.verse-box[abs-verse-nr="${options.selectedVerse}"]');
-            box?.querySelector('.verse-text-container')?.classList.add('ui-selected', 'ui-selectee');
+            const box = findVerse(${options.selectedVerse});
+            const text = box.querySelector('.verse-text-container');
+            if (!text) throw new Error('Verse text container not found');
+            text.classList.add('ui-selected', 'ui-selectee');
         }` : ''}
         ${options.tagPanel ? `
-            const panel = document.querySelector('.tag-panel, #tag-panel');
-            if (panel) panel.style.display = 'block';
+            const button = document.getElementById('tag-panel-button');
+            if (!button) throw new Error('Tag panel button not found');
+            if (!button.classList.contains('active')) button.click();
         ` : ''}
     })()`, 60000);
+    if (options.assignments.length) {
+        await webView.waitFor('assigned tags to be displayed', `(() => {
+            const tab = app_controller.tab_controller.getTab();
+            const tabElement = document.getElementById(tab.elementId);
+            if (!tabElement) return false;
+            const boxes = Array.from(tabElement.querySelectorAll('.verse-box'));
+            return ${JSON.stringify(options.assignments)}.every(({ tag, verse }) => {
+                const suffix = ' ' + ${JSON.stringify(options.passage.book)} + ' ' +
+                    ${options.passage.chapter} + ':' + verse;
+                const box = boxes.find(candidate => Array.from(candidate.querySelectorAll('a.nav[name]'))
+                    .some(anchor => anchor.getAttribute('name').endsWith(suffix)));
+                return box && Array.from(box.querySelectorAll('.tag-box .tag'))
+                    .some(element => element.getClientRects().length > 0 && element.innerText.trim() === tag);
+            });
+        })()`);
+    }
+    if (options.tagPanel) {
+        await webView.waitFor('tag panel to open',
+            `Boolean(document.getElementById('tag-panel-button')?.classList.contains('active'))`);
+    }
 }
 
 function captureScreenshot(output) {
@@ -279,7 +355,6 @@ async function main(argv) {
         adb(['install', apk], { timeout: 300000 });
         let webView = await startApp();
         await confirmPrivacyOptions(webView);
-        await sleep(3000);
         await installModule(webView, options);
         await preparePage(webView, options);
         await renderChapter(webView, options);
@@ -312,5 +387,5 @@ if (require.main === module) {
 
 module.exports = {
     parseOptions, parseReference, parseRenderedChapter, parseBookTitle, getPngDimensions,
-    findEmulator, captureScreenshot
+    findEmulator, captureScreenshot, preparePage, renderChapter, seedAnnotations, applyScreenshotLayout, WebView
 };
