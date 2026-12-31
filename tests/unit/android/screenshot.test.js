@@ -1,9 +1,13 @@
 const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const { createHash } = require('node:crypto');
+const http = require('node:http');
+const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 const {
     parseOptions, parseRenderedChapter, getPngDimensions, findEmulator,
-    preparePage, renderChapter, seedAnnotations, applyScreenshotLayout, WebView
+    preparePage, renderChapter, seedAnnotations, applyScreenshotLayout, WebView, withWebView
 } = require('../../../scripts/android/screenshot');
 const { planRuns } = require('../../../scripts/android/screenshot-set');
 const set = require('../../../scripts/android/screenshots.json');
@@ -158,6 +162,57 @@ test('reports WebView errors immediately instead of timing out', async () => {
     await assert.rejects(view.waitFor('chapter', 'true', 300000), /DevTools connection closed/);
     view.exceptions.push('startup exception');
     await assert.rejects(view.waitFor('chapter', 'true', 300000), /startup exception/);
+});
+
+test('closes the DevTools connection on capture failure', async () => {
+    let closed = false;
+    const view = { socket: { close: () => { closed = true; } } };
+    await assert.rejects(withWebView(async () => view, async () => {
+        throw new Error('capture failed');
+    }), /capture failed/);
+    assert.equal(closed, true);
+});
+
+test('a successful capture closes its WebSocket and lets the runner exit', async t => {
+    const server = http.createServer();
+    server.on('upgrade', (request, socket) => {
+        const accept = createHash('sha1')
+            .update(request.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11')
+            .digest('base64');
+        socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n' +
+            `Connection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+        socket.on('data', data => {
+            if ((data[0] & 0x0f) === 8) socket.end(Buffer.from([0x88, 0x00]));
+        });
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => server.close());
+    const modulePath = path.resolve(__dirname, '../../../scripts/android/screenshot.js');
+    const script = `
+        const { withWebView } = require(${JSON.stringify(modulePath)});
+        const socket = new WebSocket('ws://127.0.0.1:${server.address().port}');
+        socket.addEventListener('open', async () => {
+            await withWebView(async () => ({ socket }), async () => console.log('captured'));
+        });
+    `;
+    const child = spawn(process.execPath, ['-e', script], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', chunk => { stdout += chunk; });
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    const result = await new Promise(resolve => {
+        const timer = setTimeout(() => {
+            child.kill();
+            resolve({ timedOut: true });
+        }, 5000);
+        child.on('close', (code, signal) => {
+            clearTimeout(timer);
+            resolve({ code, signal });
+        });
+    });
+    assert.equal(result.timedOut, undefined, 'runner did not exit after capture');
+    assert.equal(result.code, 0, stderr);
+    assert.match(stdout, /captured/);
 });
 
 test('positions chapter-relative verses and checks tags and the tag panel', async () => {

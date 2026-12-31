@@ -150,18 +150,37 @@ async function connect() {
         socket.addEventListener('error', () => reject(new Error('Could not connect to DevTools')), { once: true });
     });
     const webView = new WebView(socket);
-    await webView.send('Runtime.enable');
+    try {
+        await webView.send('Runtime.enable');
+    } catch (error) {
+        socket.close();
+        throw error;
+    }
     return webView;
 }
 
 async function startApp() {
     adb(['shell', 'am', 'start', '-W', '-n', `${PACKAGE}/.MainActivity`], { timeout: 120000 });
     const webView = await connect();
-    await webView.waitFor('startup to complete',
-        'Boolean(window.isStartupCompleted && window.isStartupCompleted())', 300000);
-    const dbResult = await webView.evaluate('window.cordovaBackendReady', 60000);
-    if (!(dbResult >= 0)) throw new Error(`Database initialization failed with result ${dbResult}`);
+    try {
+        await webView.waitFor('startup to complete',
+            'Boolean(window.isStartupCompleted && window.isStartupCompleted())', 300000);
+        const dbResult = await webView.evaluate('window.cordovaBackendReady', 60000);
+        if (!(dbResult >= 0)) throw new Error(`Database initialization failed with result ${dbResult}`);
+    } catch (error) {
+        webView.socket.close();
+        throw error;
+    }
     return webView;
+}
+
+async function withWebView(start, action) {
+    const webView = await start();
+    try {
+        return await action(webView);
+    } finally {
+        webView.socket.close();
+    }
 }
 
 async function confirmPrivacyOptions(webView) {
@@ -353,21 +372,22 @@ async function main(argv) {
         adb(['uninstall', PACKAGE]);
         adb(['logcat', '-b', 'all', '-c']);
         adb(['install', apk], { timeout: 300000 });
-        let webView = await startApp();
-        await confirmPrivacyOptions(webView);
-        await installModule(webView, options);
-        await preparePage(webView, options);
-        await renderChapter(webView, options);
-        await applyScreenshotLayout(webView, options);
-        await sleep(3000);
-        webView.checkExceptions();
-        await dismissLauncherAnr(adb, () => {});
-        const { width, height } = captureScreenshot(options.output);
-        const landscape = width > height;
-        if (landscape !== (options.orientation === 'landscape')) {
-            throw new Error(`Requested ${options.orientation} screenshot, but capture was ${landscape ? 'landscape' : 'portrait'} (${width}x${height})`);
-        }
-        console.log(`Screenshot written to ${options.output}`);
+        await withWebView(startApp, async webView => {
+            await confirmPrivacyOptions(webView);
+            await installModule(webView, options);
+            await preparePage(webView, options);
+            await renderChapter(webView, options);
+            await applyScreenshotLayout(webView, options);
+            await sleep(3000);
+            webView.checkExceptions();
+            await dismissLauncherAnr(adb, () => {});
+            const { width, height } = captureScreenshot(options.output);
+            const landscape = width > height;
+            if (landscape !== (options.orientation === 'landscape')) {
+                throw new Error(`Requested ${options.orientation} screenshot, but capture was ${landscape ? 'landscape' : 'portrait'} (${width}x${height})`);
+            }
+            console.log(`Screenshot written to ${options.output}`);
+        });
     } finally {
         if (forwardedPort) adb(['forward', '--remove', `tcp:${forwardedPort}`]);
     }
@@ -387,5 +407,5 @@ if (require.main === module) {
 
 module.exports = {
     parseOptions, parseReference, parseRenderedChapter, parseBookTitle, getPngDimensions,
-    findEmulator, captureScreenshot, preparePage, renderChapter, seedAnnotations, applyScreenshotLayout, WebView
+    findEmulator, captureScreenshot, preparePage, renderChapter, seedAnnotations, applyScreenshotLayout, WebView, withWebView
 };
