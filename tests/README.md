@@ -66,3 +66,20 @@ CrossWire on first use. Logs are written into the timestamped screenshot folder.
 `scripts/ios/screenshots.json` into `screenshots/`.
 Pushing a final release tag (e.g. `1.21.0`) runs it on CI, which uploads the
 images as a workflow artifact.
+
+## Android screenshots
+
+After building the Android debug APK, start exactly one disposable emulator and generate a screenshot with:
+
+```sh
+npm run screenshot:android -- --passage John.3 --tags "Love,Salvation" \
+  --assign "Love:John.3.16;Salvation:John.3.16"
+```
+
+Set `ANDROID_SERIAL` when more than one emulator is running. The runner reuses
+the screenshot argument parsing and seeding conventions from iOS, installs the
+selected module, prepares the chapter, and captures the emulator with `adb
+screencap`.
+
+`npm run screenshot:android-set` generates every combination listed in
+`scripts/android/screenshots.json` into `screenshots/`.

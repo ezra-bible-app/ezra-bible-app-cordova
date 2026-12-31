@@ -5,6 +5,7 @@ const os = require('os');
 const path = require('path');
 const { parseArgs } = require('util');
 const { selectScreenshot } = require('../../tests/ios/select-smoke-screenshot');
+const sharedScreenshot = require('../shared/screenshot');
 
 const ROOT = path.resolve(__dirname, '../..');
 const BUNDLE_ID = 'net.ezrabibleapp.cordova';
@@ -32,85 +33,10 @@ const USAGE = `Usage: npm run screenshot:ios -- --passage John.3 [options]
   --skip-build                  Reuse the previous build
   --reset                       Recreate the Simulator`;
 
-function parseReference(reference, parts) {
-    const match = /^([1-3]?[A-Za-z]+)\.([1-9]\d{0,2})(?:\.([1-9]\d{0,2}))?$/.exec(reference);
-    if (!match || (match[3] !== undefined) !== (parts === 3)) {
-        throw new Error(`Invalid OSIS reference "${reference}", expected e.g. ${parts === 3 ? 'John.3.16' : 'John.3'}`);
-    }
-    return { book: match[1], chapter: Number(match[2]), verse: match[3] && Number(match[3]) };
-}
+const parseReference = sharedScreenshot.parseReference;
 
 function parseOptions(argv, availableLocales) {
-    const string = fallback => ({ type: 'string', ...(fallback !== undefined && { default: fallback }) });
-    const { values } = parseArgs({
-        args: argv,
-        allowNegative: true,
-        options: {
-            passage: string(), tags: string(''), assign: string(''), device: string('iPhone 17'), runtime: string(),
-            orientation: string(),
-            locale: string('en'), translation: string('KJV'), 'translation-language': string('English'),
-            repository: string('CrossWire'),
-            theme: string('light'), 'status-bar': string('clean'), 'scroll-to': string(), output: string(),
-            'red-letters': { type: 'boolean', default: true },
-            'tag-panel': { type: 'boolean', default: false }, 'selected-verse': string(), 'skip-build': { type: 'boolean', default: false },
-            reset: { type: 'boolean', default: false }, help: { type: 'boolean', default: false }
-        }
-    });
-    if (values.help) return { help: true };
-    if (!values.passage) throw new Error('--passage is required');
-
-    const passage = parseReference(values.passage, 2);
-    const inPassage = text => {
-        const reference = parseReference(text, 3);
-        if (reference.book !== passage.book || reference.chapter !== passage.chapter) {
-            throw new Error(`${text} is not part of ${values.passage}`);
-        }
-        return reference.verse;
-    };
-    const list = (text, separator) => text.split(separator).map(item => item.trim()).filter(Boolean);
-
-    const assignments = [];
-    for (const entry of list(values.assign, ';')) {
-        const separator = entry.lastIndexOf(':');
-        const tag = entry.slice(0, separator).trim();
-        if (separator < 0 || !tag) throw new Error(`Invalid assignment "${entry}", expected Tag:John.3.16`);
-        for (const reference of list(entry.slice(separator + 1), ',')) {
-            assignments.push({ tag, verse: inPassage(reference) });
-        }
-    }
-    const listedTags = list(values.tags, ',');
-    const unknown = listedTags.length && assignments.find(({ tag }) => !listedTags.includes(tag));
-    if (unknown) throw new Error(`Assigned tag "${unknown.tag}" is missing from --tags`);
-    const tags = [...new Set(listedTags.length ? listedTags : assignments.map(({ tag }) => tag))];
-
-    if (!availableLocales.includes(values.locale)) {
-        throw new Error(`Unknown locale "${values.locale}", available: ${availableLocales.join(', ')}`);
-    }
-    if (!/^[A-Za-z0-9_]+$/.test(values.translation)) throw new Error('Invalid translation code');
-    if (!['light', 'dark'].includes(values.theme)) throw new Error('--theme must be light or dark');
-    if (!['clean', 'default'].includes(values['status-bar'])) throw new Error('--status-bar must be clean or default');
-    const orientation = values.orientation || (/^iPad\b/i.test(values.device) ? 'landscape' : 'portrait');
-    if (!['portrait', 'landscape'].includes(orientation)) throw new Error('--orientation must be portrait or landscape');
-
-    return {
-        passage, tags, assignments,
-        scrollTo: values['scroll-to'] ? inPassage(values['scroll-to']) : assignments[0]?.verse,
-        selectedVerse: values['selected-verse'] ? inPassage(values['selected-verse']) : null,
-        device: values.device,
-        orientation,
-        runtime: values.runtime,
-        locale: values.locale,
-        translation: values.translation,
-        translationLanguage: values['translation-language'],
-        repository: values.repository,
-        theme: values.theme,
-        redLetters: values['red-letters'],
-        cleanStatusBar: values['status-bar'] === 'clean',
-        tagPanel: values['tag-panel'],
-        skipBuild: values['skip-build'],
-        reset: values.reset,
-        output: path.resolve(values.output || path.join(ROOT, 'smoke-test-output', 'screenshots', `${values.passage}.png`))
-    };
+    return sharedScreenshot.parseOptions(argv, availableLocales, 'ios', ROOT);
 }
 
 /** Reads the verse numbering and labels from the chapter HTML cached by the app. */

@@ -101,6 +101,7 @@ jobs:
             mkdir -p smoke-test-output
             bash -o pipefail -c 'node tests/android/smoke-test.js 2>&1 | tee smoke-test-output/android-smoke.log'
             node tests/smoke-contract.js android smoke-test-output/android-smoke.log
+            npm run screenshot:android-set
 
       # Not zipped, so that it can be viewed directly. The artifact is named after
       # the file.
@@ -110,6 +111,14 @@ jobs:
         with:
           path: smoke-test-output/screenshot.png
           archive: false
+          if-no-files-found: ignore
+
+      - name: Upload Android screenshot set
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-screenshot-set
+          path: screenshots/**/*.png
           if-no-files-found: ignore
 
       - name: Upload logs
