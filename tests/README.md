@@ -60,7 +60,7 @@ npm run screenshot:ios -- --passage John.3 --tags "Love,Salvation" \
 See `npm run screenshot:ios -- --help` for device, language, translation, theme
 and layout options. The script uses its own Simulators (`Ezra screenshots ...`),
 replaces their tags and notes on each run and installs the translation from
-CrossWire on first use. Logs are in `smoke-test-output/screenshots/logs`.
+CrossWire on first use. Logs are written into the timestamped screenshot folder.
 
 `npm run screenshot:ios-set` generates every combination listed in
 `scripts/ios/screenshots.json` into `screenshots/`.

@@ -1,16 +1,29 @@
 {
-  "devices": ["iPhone 17", "iPhone 17 Pro Max", "iPad Pro 13-inch (M5)"],
-  "languages": [
-    { "locale": "en", "translation": "NASB", "translationLanguage": "English", "repository": "Lockman Foundation" }
+  "devices": [
+    "iPhone 17",
+    "iPhone 17 Pro Max",
+    "iPad Pro 13-inch (M5)"
   ],
-  "themes": ["light", "dark"],
+  "languages": [
+    {
+      "locale": "en",
+      "translation": "NASB",
+      "translationLanguage": "English",
+      "repository": "Lockman Foundation"
+    }
+  ],
+  "themes": [
+    "light",
+    "dark"
+  ],
   "screenshots": [
     {
       "name": "john-3",
       "passage": "John.3",
       "tags": "Love,Salvation",
       "assign": "Love:John.3.16;Salvation:John.3.16",
-      "tagPanel": false
+      "tagPanel": true,
+      "targetVerse": "John.3.16"
     }
   ]
 }

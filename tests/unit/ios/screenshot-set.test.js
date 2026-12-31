@@ -1,16 +1,20 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { planRuns } = require('../../../scripts/ios/screenshot-set');
+const { formatTimestamp, planRuns } = require('../../../scripts/ios/screenshot-set');
 const { parseOptions } = require('../../../scripts/ios/screenshot');
 const set = require('../../../scripts/ios/screenshots.json');
 
 test('the tracked screenshot set is valid', () => {
-    const runs = planRuns(set, { fresh: true });
+    const runs = planRuns(set, { fresh: true, outputDirectory: '/tmp/screenshots', timestamp: '2026-12-31_12-34-56' });
     assert.equal(runs.length, set.devices.length * set.languages.length * set.themes.length * set.screenshots.length);
     for (const { args } of runs) parseOptions(args, ['en']);
     assert.equal(new Set(runs.map(run => run.output)).size, runs.length);
     assert.equal(runs.filter(run => run.args.includes('--reset')).length, set.devices.length);
     assert.equal(runs.filter(run => !run.args.includes('--skip-build')).length, set.devices.length);
+    assert.ok(runs.every(run => run.args.includes('--scroll-to') && run.args.includes(set.screenshots[0].targetVerse)));
+    assert.ok(runs.every(run => run.output.includes('iPhone-') || run.output.includes('iPad-')));
+    assert.ok(runs.every(run => run.output.includes('/2026-12-31_12-34-56/')));
+    assert.equal(formatTimestamp(new Date(2026, 11, 31, 12, 34, 56)), '2026-12-31_12-34-56');
 });
 
 test('rejects unsafe names and empty lists', () => {

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-const { execFileSync, spawnSync } = require('child_process');
+const { execFileSync, spawn, spawnSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -204,25 +204,56 @@ function findOrCreateSimulator(options) {
     return { udid, installRuntime: needsHelper ? installRuntime.version : null };
 }
 
-function xcodebuild(context, action, extraArgs = [], env = {}, logName = action) {
+async function xcodebuild(context, action, extraArgs = [], env = {}, logName = action) {
     const workspace = path.join(ROOT, 'platforms', 'ios', 'App.xcworkspace');
     const container = fs.existsSync(workspace) ? ['-workspace', workspace] :
         ['-project', path.join(ROOT, 'platforms', 'ios', 'App.xcodeproj')];
     const log = path.join(context.logDirectory, `${logName}.log`);
-    const output = fs.openSync(log, 'w');
-    const result = spawnSync('xcodebuild', [action, ...container, '-scheme', SCHEME, '-configuration', 'Debug',
+    const output = fs.createWriteStream(log, { flags: 'w' });
+    const args = [action, ...container, '-scheme', SCHEME, '-configuration', 'Debug',
         '-destination', `platform=iOS Simulator,id=${context.udid}`, '-derivedDataPath', context.derivedData,
-        '-parallel-testing-enabled', 'NO', ...extraArgs], { stdio: ['ignore', output, output], env: { ...process.env, ...env } });
-    fs.closeSync(output);
-    if (result.status !== 0) throw new Error(`xcodebuild ${action} failed, see ${log}`);
+        '-parallel-testing-enabled', 'NO', ...extraArgs];
+    const started = Date.now();
+    let lastProgress = 0;
+    process.stdout.write(`  ${logName}: `);
+
+    await new Promise((resolve, reject) => {
+        const child = spawn('xcodebuild', args, { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+        const progress = setInterval(() => {
+            const elapsed = Math.round((Date.now() - started) / 1000);
+            if (elapsed - lastProgress >= 20) {
+                lastProgress = elapsed;
+                process.stdout.write(".");
+            }
+        }, 1000);
+
+        child.stdout.on('data', chunk => output.write(chunk));
+        child.stderr.on('data', chunk => output.write(chunk));
+        child.on('error', error => {
+            clearInterval(progress);
+            output.end();
+            reject(error);
+        });
+        child.on('close', code => {
+            clearInterval(progress);
+            output.end(() => {
+                if (code !== 0) reject(new Error(`xcodebuild ${action} failed, see ${log}`));
+                else {
+                    const elapsed = Math.round((Date.now() - started) / 1000);
+                    process.stdout.write(` done (${elapsed}s)\n`);
+                    resolve();
+                }
+            });
+        });
+    });
 }
 
-function runTest(context, test, parameters) {
+async function runTest(context, test, parameters) {
     const resultBundle = path.join(context.logDirectory, `${test}.xcresult`);
     fs.rmSync(resultBundle, { recursive: true, force: true });
     console.log(`Running ${test} ...`);
     trySimctl('terminate', context.udid, BUNDLE_ID);
-    xcodebuild(context, 'test-without-building',
+    await xcodebuild(context, 'test-without-building',
         [`-only-testing:${TEST_CLASS}/${test}`, '-resultBundlePath', resultBundle],
         { TEST_RUNNER_EZRA_SCREENSHOT: JSON.stringify(parameters) }, test);
     trySimctl('terminate', context.udid, BUNDLE_ID);
@@ -281,7 +312,7 @@ function ensureDatabase(udid) {
     fs.copyFileSync(path.join(app, 'www', 'nodejs-project', 'ezra.sqlite'), database);
 }
 
-function prepareModule(context, options, parameters, settings) {
+async function prepareModule(context, options, parameters, settings) {
     const { udid } = context;
     const marker = () => path.join(dataDirectory(udid), `screenshot-module-${options.translation}`);
     installApp(context);
@@ -291,18 +322,18 @@ function prepareModule(context, options, parameters, settings) {
     if (context.installRuntime) {
         const helper = findOrCreateSimulator(
             { ...options, device: 'iPhone 17', runtime: context.installRuntime, reset: false });
-        prepareModule({ ...context, ...helper }, options, parameters, settings);
+        await prepareModule({ ...context, ...helper }, options, parameters, settings);
         fs.cpSync(path.join(dataDirectory(helper.udid), '.sword'), path.join(dataDirectory(udid), '.sword'),
             { recursive: true });
     } else {
         console.log(`Installing ${options.translation}, this is only needed once per Simulator ...`);
         updateConfig(udid, { ...settings, appLocale: 'en' });
-        runTest(context, 'testInstallModule', parameters);
+        await runTest(context, 'testInstallModule', parameters);
     }
     fs.writeFileSync(marker(), '');
 }
 
-function capture(context, options) {
+async function capture(context, options) {
     const { udid } = context;
     const settings = {
         firstStartDone: true,
@@ -320,7 +351,7 @@ function capture(context, options) {
         tagPanel: false
     };
 
-    prepareModule(context, options, parameters, settings);
+    await prepareModule(context, options, parameters, settings);
 
     updateConfig(udid, {
         ...settings,
@@ -339,7 +370,7 @@ function capture(context, options) {
     }
     writeTab(udid, options);
     simctl('ui', udid, 'appearance', options.theme);
-    runTest(context, 'testRenderPassage', parameters);
+    await runTest(context, 'testRenderPassage', parameters);
 
     const cache = readJson(path.join(dataDirectory(udid), 'html-cache.json'), {});
     const verses = parseRenderedChapter(cache.tabConfiguration?.[0]?.cachedText || '', book, chapter);
@@ -367,7 +398,7 @@ function capture(context, options) {
     }
     let resultBundle;
     try {
-        resultBundle = runTest(context, 'testCapture', parameters);
+        resultBundle = await runTest(context, 'testCapture', parameters);
     } finally {
         trySimctl('status_bar', udid, 'clear');
     }
@@ -380,7 +411,7 @@ function capture(context, options) {
     console.log(`Screenshot written to ${options.output}`);
 }
 
-function main(argv) {
+async function main(argv) {
     const locales = readJson(path.join(ROOT, 'ezra-bible-app', 'locales', 'locales.json')).available;
     const options = parseOptions(argv, locales);
     if (options.help) return console.log(USAGE);
@@ -393,7 +424,7 @@ function main(argv) {
         ...simulator,
         // Not in the temp folder: Xcode's product symlinks break below /private.
         derivedData: path.join(ROOT, 'smoke-test-output', 'screenshots', 'derived-data', simulator.udid),
-        logDirectory: path.join(ROOT, 'smoke-test-output', 'screenshots', 'logs'),
+        logDirectory: path.dirname(options.output),
         workDirectory: fs.mkdtempSync(path.join(os.tmpdir(), 'ezra-screenshot-'))
     };
     fs.mkdirSync(context.logDirectory, { recursive: true });
@@ -405,9 +436,9 @@ function main(argv) {
                 requireCordovaModule: require
             });
             console.log('Building ...');
-            xcodebuild(context, 'build-for-testing');
+            await xcodebuild(context, 'build-for-testing');
         }
-        capture(context, options);
+        await capture(context, options);
     } finally {
         fs.rmSync(context.workDirectory, { recursive: true, force: true });
     }
@@ -415,7 +446,10 @@ function main(argv) {
 
 if (require.main === module) {
     try {
-        main(process.argv.slice(2));
+        main(process.argv.slice(2)).catch(error => {
+            console.error(`${error.message}\n\nRun with --help for the available options.`);
+            process.exitCode = 1;
+        });
     } catch (error) {
         console.error(`${error.message}\n\nRun with --help for the available options.`);
         process.exitCode = 1;

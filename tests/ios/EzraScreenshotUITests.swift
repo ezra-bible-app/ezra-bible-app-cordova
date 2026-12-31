@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import XCTest
 
 // Driven by scripts/ios/screenshot.js, which seeds the app data between the tests.
@@ -154,7 +155,12 @@ final class EzraScreenshotUITests: XCTestCase {
             let position = reference.frame.midY
             if abs(position - previous) < 1 { break }
             previous = position
-            let band: ClosedRange<CGFloat> = parameters.tagPanel ? 0.12...0.30 : 0.15...0.35
+            let band: ClosedRange<CGFloat>
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                band = parameters.tagPanel ? 0.12...0.16 : 0.10...0.14
+            } else {
+                band = parameters.tagPanel ? 0.12...0.30 : 0.15...0.35
+            }
             if band.contains((position - webView.frame.minY) / webView.frame.height) { break }
             scrollIntoBand(reference, in: webView, band: band, drag: drag, attempts: 1)
         }

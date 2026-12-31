@@ -8,8 +8,14 @@ const { parseOptions } = require('./screenshot');
 const ROOT = path.resolve(__dirname, '../..');
 const OUTPUT = path.join(ROOT, 'screenshots');
 
+function formatTimestamp(date) {
+    const pad = value => String(value).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}_${pad(date.getHours())}-${pad(date.getMinutes())}-${pad(date.getSeconds())}`;
+}
+
 /** Expands the set into one screenshot.js argument list per image. */
-function planRuns(set, { fresh = false, outputDirectory = OUTPUT } = {}) {
+function planRuns(set, { fresh = false, outputDirectory = OUTPUT, timestamp = formatTimestamp(new Date()) } = {}) {
+    const runDirectory = path.join(outputDirectory, timestamp);
     for (const key of ['devices', 'languages', 'themes', 'screenshots']) {
         if (!Array.isArray(set[key]) || !set[key].length) throw new Error(`"${key}" must be a non-empty list`);
     }
@@ -20,12 +26,14 @@ function planRuns(set, { fresh = false, outputDirectory = OUTPUT } = {}) {
             for (const theme of set.themes) {
                 for (const shot of set.screenshots) {
                     if (!/^[\w.-]+$/.test(shot.name || '')) throw new Error(`Invalid screenshot name "${shot.name}"`);
-                    const output = path.join(outputDirectory, device.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, ''),
-                        `${locale}-${translation}-${theme}-${shot.name}.png`);
+                    const deviceName = device.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '');
+                    const output = path.join(runDirectory,
+                        `${deviceName}-${locale}-${translation}-${theme}-${shot.name}.png`);
                     const args = ['--device', device, '--locale', locale, '--translation', translation,
                         '--translation-language', translationLanguage, '--repository', repository, '--theme', theme,
                         '--passage', shot.passage, '--tags', shot.tags || '', '--assign', shot.assign || '',
                         '--output', output];
+                    if (shot.targetVerse) args.push('--scroll-to', shot.targetVerse);
                     if (shot.tagPanel) args.push('--tag-panel');
                     // Each Simulator has its own build, shared by all its screenshots.
                     const simulator = `${device}/${translation}`;
@@ -48,16 +56,17 @@ function main(argv) {
             fresh: { type: 'boolean', default: false }
         }
     });
-    const runs = planRuns(JSON.parse(fs.readFileSync(values.set, 'utf8')), values);
+    const timestamp = formatTimestamp(new Date());
+    const runs = planRuns(JSON.parse(fs.readFileSync(values.set, 'utf8')), { ...values, outputDirectory: OUTPUT, timestamp });
+    const runDirectory = path.join(OUTPUT, timestamp);
     const locales = JSON.parse(fs.readFileSync(path.join(ROOT, 'ezra-bible-app', 'locales', 'locales.json'))).available;
     // Reject typos before spending time on Simulators.
     for (const { args } of runs) parseOptions(args, locales);
 
-    fs.rmSync(OUTPUT, { recursive: true, force: true });
     const failed = [];
     const broken = new Set();
     runs.forEach(({ args, output }, index) => {
-        const name = path.relative(OUTPUT, output);
+        const name = path.relative(runDirectory, output);
         console.log(`\n[${index + 1}/${runs.length}] ${name}`);
         const simulator = `${args[1]}/${args[5]}`;
         // Without the build from a Simulator's first run, later --skip-build runs would fail or be stale.
@@ -67,7 +76,7 @@ function main(argv) {
             failed.push(name);
         }
     });
-    console.log(`\n${runs.length - failed.length} of ${runs.length} screenshots written to ${OUTPUT}`);
+    console.log(`\n${runs.length - failed.length} of ${runs.length} screenshots written to ${runDirectory}`);
     if (failed.length) {
         console.error(`Failed:\n  ${failed.join('\n  ')}`);
         process.exitCode = 1;
@@ -83,4 +92,4 @@ if (require.main === module) {
     }
 }
 
-module.exports = { planRuns };
+module.exports = { formatTimestamp, planRuns };
