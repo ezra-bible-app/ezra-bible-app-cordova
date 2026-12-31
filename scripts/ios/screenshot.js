@@ -24,6 +24,7 @@ const USAGE = `Usage: npm run screenshot:ios -- --passage John.3 [options]
   --status-bar clean|default
   --tag-panel                   Show the tag panel
   --scroll-to John.3.16         Default: first assigned verse
+  --selected-verse John.3.16    Select this verse after startup
   --output <file.png>
   --skip-build                  Reuse the previous build
   --reset                       Recreate the Simulator`;
@@ -45,7 +46,7 @@ function parseOptions(argv, availableLocales) {
             locale: string('en'), translation: string('KJV'), 'translation-language': string('English'),
             repository: string('CrossWire'),
             theme: string('light'), 'status-bar': string('clean'), 'scroll-to': string(), output: string(),
-            'tag-panel': { type: 'boolean', default: false }, 'skip-build': { type: 'boolean', default: false },
+            'tag-panel': { type: 'boolean', default: false }, 'selected-verse': string(), 'skip-build': { type: 'boolean', default: false },
             reset: { type: 'boolean', default: false }, help: { type: 'boolean', default: false }
         }
     });
@@ -86,6 +87,7 @@ function parseOptions(argv, availableLocales) {
     return {
         passage, tags, assignments,
         scrollTo: values['scroll-to'] ? inPassage(values['scroll-to']) : assignments[0]?.verse,
+        selectedVerse: values['selected-verse'] ? inPassage(values['selected-verse']) : null,
         device: values.device,
         runtime: values.runtime,
         locale: values.locale,
@@ -125,6 +127,30 @@ function parseBookTitle(menuHtml, book) {
 
 function sqlString(value) {
     return `'${String(value).replace(/'/g, "''")}'`;
+}
+
+function addSelectedVerseClasses(cachedText, absoluteVerseNumber) {
+    if (!cachedText || !absoluteVerseNumber) return cachedText;
+    return cachedText.replace(
+        new RegExp(`(<div\\b[^>]*\\bverse-nr-${absoluteVerseNumber}\\b[^>]*>[\\s\\S]*?<div\\s+class="verse-text-container)([^"]*)(")`),
+        (match, prefix, existingClasses, quote) => {
+            const classes = new Set(existingClasses.trim().split(/\s+/).filter(Boolean));
+            classes.add('ui-selected');
+            classes.add('ui-selectee');
+            return `${prefix} ${Array.from(classes).join(' ')}${quote}`;
+        }
+    );
+}
+
+function hasSelectedVerseClass(cachedText, absoluteVerseNumber) {
+    if (!cachedText || !absoluteVerseNumber) return false;
+    const verseBox = new RegExp(`<div\\b[^>]*\\bverse-nr-${absoluteVerseNumber}\\b[^>]*>`, 's').exec(cachedText);
+    if (!verseBox) return false;
+
+    const remainingHtml = cachedText.slice(verseBox.index + verseBox[0].length);
+    const nextVerse = /<div\b[^>]*\bverse-nr-\d+\b/.exec(remainingHtml);
+    const verseHtml = nextVerse ? remainingHtml.slice(0, nextVerse.index) : remainingHtml;
+    return /<div\s+class="verse-text-container[^"]*\bui-selected\b[^"]*"/.test(verseHtml);
 }
 
 function buildSeedSql(passage, tags, assignments, verses, date = new Date()) {
@@ -300,7 +326,7 @@ function updateConfig(udid, settings) {
     writeJson(file, config);
 }
 
-function writeTab(udid, options, bookTitle, targetAnchor=null) {
+function writeTab(udid, options, bookTitle, targetAnchor=null, cachedText=null) {
     const { book, chapter } = options.passage;
     writeJson(path.join(dataDirectory(udid), 'html-cache.json'), {
         tabConfiguration: [{
@@ -310,7 +336,7 @@ function writeTab(udid, options, bookTitle, targetAnchor=null) {
             bibleTranslationId: options.translation,
             secondBibleTranslationId: null,
             location: targetAnchor || null,
-            cachedText: null
+            cachedText: cachedText
         }],
         selectedTabIndex: 0
     });
@@ -368,6 +394,7 @@ async function capture(context, options) {
         chapter: options.passage.chapter,
         verses: [],
         scrollTo: null,
+        selectedVerse: null,
         tagPanel: false
     };
 
@@ -378,6 +405,7 @@ async function capture(context, options) {
         appLocale: options.locale,
         useNightMode: options.theme === 'dark',
         showTags: true,
+        ezraScreenshotSelectedVerse: options.selectedVerse ? `${options.passage.book}.${options.passage.chapter}.${options.selectedVerse}` : undefined,
         bookLoadingMode: 'open-chapters-all-books',
         bibleTranslation: options.translation
     });
@@ -398,7 +426,21 @@ async function capture(context, options) {
 
     sqlite(buildSeedSql(options.passage, options.tags, options.assignments, verses));
     const target = options.scrollTo ? verses.find(candidate => candidate.verse === options.scrollTo) : null;
-    writeTab(udid, options, parseBookTitle(cache.bookSelectionMenuCache, book), target?.anchor || null);
+    let cachedText = cache.tabConfiguration?.[0]?.cachedText || null;
+    if (options.selectedVerse && cachedText) {
+        // The cached HTML is restored without running Startup; add ui-selected to the exact verse box text container.
+        const selectedIndex = verses.findIndex(candidate => candidate.verse === options.selectedVerse);
+        if (selectedIndex >= 0) {
+            const abs = verses[selectedIndex].absolute;
+            cachedText = addSelectedVerseClasses(cachedText, abs);
+        }
+    }
+    writeTab(udid, options, parseBookTitle(cache.bookSelectionMenuCache, book), target?.anchor || null, cachedText);
+    updateConfig(udid, {
+        ezraScreenshotSelectedVerse: options.selectedVerse
+            ? `${options.passage.book}.${options.passage.chapter}.${options.selectedVerse}`
+            : undefined
+    });
 
     const rendered = verse => {
         const index = verses.findIndex(candidate => candidate.verse === verse);
@@ -410,6 +452,7 @@ async function capture(context, options) {
         tags: options.assignments.filter(assignment => assignment.verse === verse).map(({ tag }) => tag)
     }));
     parameters.scrollTo = options.scrollTo ? rendered(options.scrollTo).label : null;
+    parameters.selectedVerse = options.selectedVerse ? rendered(options.selectedVerse).label : null;
     parameters.tagPanel = options.tagPanel;
 
     if (options.cleanStatusBar) {
@@ -422,6 +465,14 @@ async function capture(context, options) {
         resultBundle = await runTest(context, 'testCapture', parameters);
     } finally {
         trySimctl('status_bar', udid, 'clear');
+    }
+
+    if (options.selectedVerse) {
+        const selectedVerse = verses.find(verse => verse.verse === options.selectedVerse);
+        const finalCache = readJson(path.join(dataDirectory(udid), 'html-cache.json'), {});
+        if (!hasSelectedVerseClass(finalCache.tabConfiguration?.[0]?.cachedText, selectedVerse?.absolute)) {
+            throw new Error(`The app did not preserve the selection for ${options.passage.book}.${options.passage.chapter}.${options.selectedVerse}`);
+        }
     }
 
     const attachments = path.join(context.workDirectory, 'attachments');
@@ -477,4 +528,6 @@ if (require.main === module) {
     }
 }
 
-module.exports = { parseOptions, parseRenderedChapter, parseBookTitle, buildSeedSql };
+module.exports = {
+    parseOptions, parseRenderedChapter, parseBookTitle, buildSeedSql, addSelectedVerseClasses, hasSelectedVerseClass
+};

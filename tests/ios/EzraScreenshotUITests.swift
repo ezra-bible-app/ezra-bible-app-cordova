@@ -19,6 +19,7 @@ final class EzraScreenshotUITests: XCTestCase {
         let chapter: Int
         let verses: [Verse]
         let scrollTo: String?
+        let selectedVerse: String?
         let tagPanel: Bool
     }
 

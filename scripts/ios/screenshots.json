@@ -23,7 +23,8 @@
       "tags": "Love,Salvation",
       "assign": "Love:John.3.16;Salvation:John.3.16,John.3.17",
       "tagPanel": true,
-      "topVerse": "John.3.15"
+      "topVerse": "John.3.15",
+      "selectedVerse": "John.3.16"
     }
   ]
 }

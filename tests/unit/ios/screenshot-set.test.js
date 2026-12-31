@@ -12,6 +12,7 @@ test('the tracked screenshot set is valid', () => {
     assert.equal(runs.filter(run => run.args.includes('--reset')).length, set.devices.length);
     assert.equal(runs.filter(run => !run.args.includes('--skip-build')).length, set.devices.length);
     assert.ok(runs.every(run => run.args.includes('--scroll-to') && run.args.includes(set.screenshots[0].topVerse)));
+    assert.ok(runs.every(run => run.args.includes('--selected-verse') && run.args.includes(set.screenshots[0].selectedVerse)));
     assert.ok(runs.every(run => run.output.includes('iPhone-') || run.output.includes('iPad-')));
     assert.ok(runs.every(run => run.output.includes('/2026-12-31_12-34-56/')));
     assert.equal(formatTimestamp(new Date(2026, 11, 31, 12, 34, 56)), '2026-12-31_12-34-56');

@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const {
-    parseOptions, parseRenderedChapter, parseBookTitle, buildSeedSql
+    parseOptions, parseRenderedChapter, parseBookTitle, buildSeedSql, addSelectedVerseClasses, hasSelectedVerseClass
 } = require('../../../scripts/ios/screenshot');
 
 const locales = ['en', 'de'];
@@ -37,6 +37,21 @@ test('reads verses and book titles from the app cache', () => {
     assert.deepEqual(parseRenderedChapter(html, 'John', 3), [{ verse: 16, absolute: 91, label: '3,16', anchor: 'verse-list-tabs-1-1 John 3:16' }]);
     assert.deepEqual(parseBookTitle('<a href="John" book-name="John">Johannes</a>', 'John'),
         { title: 'Johannes', reference: 'John' });
+});
+
+test('adds selection classes to cached verse HTML', () => {
+    const html = '<div class="verse-box verse-nr-91"><div class="verse-text-container"></div></div>';
+    assert.match(addSelectedVerseClasses(html, 91), /class="verse-text-container ui-selected ui-selectee"/);
+
+    const selectableHtml = '<div class="verse-box verse-nr-91"><div class="verse-text-container ui-selectee"></div></div>';
+    assert.match(addSelectedVerseClasses(selectableHtml, 91), /class="verse-text-container ui-selectee ui-selected"/);
+});
+
+test('detects selection only in the requested cached verse', () => {
+    const html = '<div class="verse-box verse-nr-91"><div class="verse-text-container ui-selected"></div></div>' +
+        '<div class="verse-box verse-nr-92"><div class="verse-text-container"></div></div>';
+    assert.equal(hasSelectedVerseClass(html, 91), true);
+    assert.equal(hasSelectedVerseClass(html, 92), false);
 });
 
 test('escapes tag titles and shares one reference per verse', () => {
