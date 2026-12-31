@@ -95,6 +95,34 @@ test('honors portrait orientation for the tablet display', async () => {
         }, async (description, check) => assert.equal(check(), true, description));
 });
 
+test('forces the rotation when the display ignores the setting', async () => {
+    const display = fakeDisplay();
+    let locked = false;
+    const commands = [];
+    const adb = command => {
+        const text = command.join(' ');
+        if (text.startsWith('shell wm fixed-to-user-rotation') || text.startsWith('shell wm user-rotation')) {
+            commands.push(text);
+            locked ||= text === 'shell wm user-rotation lock 1';
+            return '';
+        }
+        if (text === 'exec-out screencap -p' && !locked) return png(1600, 2560);
+        return display.adb(command);
+    };
+    const wait = async (description, check) => {
+        assert.throws(check, /display is 1600x2560/);
+        assert.equal(check(), true);
+    };
+    await withEmulatorDisplay(adb, { device: 'Pixel Tablet', orientation: 'landscape' },
+        waitForDisplay => waitForDisplay(), wait);
+    assert.deepEqual(commands, [
+        'shell wm fixed-to-user-rotation enabled',
+        'shell wm user-rotation lock 1',
+        'shell wm fixed-to-user-rotation default'
+    ]);
+    assert.equal(display.state.user_rotation, '2');
+});
+
 test('restores display settings after setup or capture fails', async () => {
     for (const failSetup of [true, false]) {
         const display = fakeDisplay();

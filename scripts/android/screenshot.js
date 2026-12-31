@@ -407,9 +407,15 @@ async function withEmulatorDisplay(adbCall, options, action, wait = waitFor) {
     const { width, height } = rotate
         ? { width: expected.height, height: expected.width }
         : expected;
+    let rotationForced = false;
     const waitForDisplay = () => wait(`emulator display ${width}x${height}`, () => {
         const actual = getPngDimensions(adbCall(['exec-out', 'screencap', '-p'], { encoding: 'buffer' }));
-        return actual.width === width && actual.height === height;
+        if (actual.width === width && actual.height === height) return true;
+        // The window manager can miss the settings change, e.g. right after the display size changed
+        adbCall(['shell', 'wm', 'fixed-to-user-rotation', 'enabled']);
+        rotationForced = true;
+        adbCall(['shell', 'wm', 'user-rotation', 'lock', rotate ? '1' : '0']);
+        throw new Error(`display is ${actual.width}x${actual.height}`);
     }, 30000);
 
     let actionError;
@@ -431,6 +437,7 @@ async function withEmulatorDisplay(adbCall, options, action, wait = waitFor) {
     } finally {
         const errors = [];
         for (const restore of [
+            ...(rotationForced ? [() => adbCall(['shell', 'wm', 'fixed-to-user-rotation', 'default'])] : []),
             ...(tablet ? [
                 () => adbCall(['shell', 'wm', 'size', metrics.size]),
                 () => adbCall(['shell', 'wm', 'density', metrics.density])
