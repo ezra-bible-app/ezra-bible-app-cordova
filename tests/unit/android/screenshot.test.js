@@ -212,6 +212,10 @@ test('activates the installed translation and closes the first-run assistant', a
     const redLetterOption = { isChecked: false, loadOptionFromSettings: async function () {
         this.isChecked = settings.get('redLetters');
     } };
+    let darkMode = false;
+    const nightModeOption = { isChecked: false, loadOptionFromSettings: async function () {
+        this.isChecked = settings.get('useNightMode');
+    } };
     const context = {
         ipcSettings: { set: async (key, value) => { settings.set(key, value); calls.push(['set', key, value]); } },
         ipcNsi: { refreshLocalModuleSnapshot: async () => calls.push(['snapshot']) },
@@ -219,11 +223,25 @@ test('activates the installed translation and closes the first-run assistant', a
             setBibleTranslationId: id => calls.push(['translation', id]),
             refreshBibleTranslations: async () => calls.push(['menus'])
         } },
-        document: { getElementById: () => redLetterOption, querySelectorAll: () => [
+        theme_controller: { useNightModeBasedOnOption: async () => { darkMode = nightModeOption.isChecked; } },
+        document: {
+            body: { classList: { contains: () => darkMode } },
+            getElementById: id => ({ redLetterOption, useNightModeOption: nightModeOption })[id],
+            querySelectorAll: () => [
             { getClientRects: () => [1], click: () => calls.push(['close']) },
             { getClientRects: () => [], click: () => assert.fail('hidden dialog') }
         ] }
     };
+    const evaluate = expression => vm.runInNewContext(expression, context);
+    await preparePage({ evaluate }, parseOptions([...args, '--theme', 'dark'], locales));
+    assert.equal(darkMode, true);
+    await preparePage({ evaluate }, parseOptions(args, locales));
+    assert.equal(darkMode, false);
+    context.theme_controller.useNightModeBasedOnOption = async () => {};
+    await assert.rejects(preparePage({ evaluate }, parseOptions([...args, '--theme', 'dark'], locales)),
+        /dark theme was not applied/);
+    context.theme_controller.useNightModeBasedOnOption = async () => {};
+    calls.length = 0;
     await preparePage({ evaluate: expression => vm.runInNewContext(expression, context) }, parseOptions(args, locales));
     assert.equal(redLetterOption.isChecked, true);
     await preparePage({ evaluate: expression => vm.runInNewContext(expression, context) },
@@ -376,9 +394,15 @@ test('positions chapter-relative verses and checks tags and the tag panel', asyn
             : tags.map(innerText => ({ innerText, getClientRects: () => [1] }))
     }));
     let active = false;
+    let listedTags = [];
     const panel = {
         classList: { contains: () => active },
-        click: () => { active = true; }
+        click: () => {
+            active = !active;
+            // Like the app, only reload the tags when the panel is reopened
+            listedTags = active && panel.closed ? ['Love', 'Salvation'] : [];
+            panel.closed ||= !active;
+        }
     };
     const tab = {
         elementId: 'tab', getBibleTranslationId: () => 'KJV',
@@ -388,12 +412,16 @@ test('positions chapter-relative verses and checks tags and the tag panel', asyn
     let redLettersApplied = false;
     const verseList = { classList: { contains: () => redLettersApplied } };
     const context = {
-        document: { getElementById: id => ({
-            tab: { querySelectorAll: () => boxes, querySelector: () => verseList },
-            'tag-panel-button': panel,
-            redLetterOption,
-            showTagsOption: { setOptionChecked: async () => {} }
-        })[id] },
+        setTimeout: resolve => resolve(),
+        document: {
+            querySelectorAll: () => listedTags.map(textContent => ({ textContent })),
+            getElementById: id => ({
+                tab: { querySelectorAll: () => boxes, querySelector: () => verseList },
+                'tag-panel-button': panel,
+                redLetterOption,
+                showTagsOption: { setOptionChecked: async () => {} }
+            })[id]
+        },
         app_controller: {
             tab_controller: { getTab: () => tab },
             text_controller: { loadBook: async () => true },
@@ -427,6 +455,7 @@ test('positions chapter-relative verses and checks tags and the tag panel', asyn
     ]);
     assert.ok(checks.includes('assigned tags to be displayed'));
     assert.ok(checks.includes('tag panel to open'));
+    assert.ok(checks.includes('tags to be listed in the tag panel'));
     redLetterOption.isChecked = false;
     redLettersApplied = true;
     names[17].push('Salvation');

@@ -219,6 +219,13 @@ async function preparePage(webView, options) {
         const redLetterOption = document.getElementById('redLetterOption');
         if (!redLetterOption?.loadOptionFromSettings) throw new Error('Red letters option not found');
         await redLetterOption.loadOptionFromSettings();
+        const nightModeOption = document.getElementById('useNightModeOption');
+        if (!nightModeOption?.loadOptionFromSettings) throw new Error('Night mode option not found');
+        await nightModeOption.loadOptionFromSettings();
+        await theme_controller.useNightModeBasedOnOption();
+        if (document.body.classList.contains('darkmode--activated') !== ${options.theme === 'dark'}) {
+            throw new Error('The ${options.theme} theme was not applied');
+        }
         await ipcSettings.set('bookLoadingMode', 'open-chapters-all-books');
         await ipcSettings.set('bibleTranslation', ${JSON.stringify(options.translation)});
         await ipcNsi.refreshLocalModuleSnapshot();
@@ -332,7 +339,14 @@ async function applyScreenshotLayout(webView, options) {
         ${options.tagPanel ? `
             const button = document.getElementById('tag-panel-button');
             if (!button) throw new Error('Tag panel button not found');
-            if (!button.classList.contains('active')) button.click();
+            // The panel caches the tags from before seeding and only reloads them when reopened
+            const toggle = async () => {
+                button.click();
+                await new Promise(resolve => setTimeout(resolve, 1000));
+            };
+            if (!button.classList.contains('active')) await toggle();
+            await toggle();
+            await toggle();
         ` : ''}
     })()`, 60000);
     if (options.assignments.length) {
@@ -354,6 +368,11 @@ async function applyScreenshotLayout(webView, options) {
     if (options.tagPanel) {
         await webView.waitFor('tag panel to open',
             `Boolean(document.getElementById('tag-panel-button')?.classList.contains('active'))`);
+        await webView.waitFor('tags to be listed in the tag panel', `(() => {
+            const listed = Array.from(document.querySelectorAll('#tags-content-global .checkbox-tag .cb-label'))
+                .map(label => label.textContent.trim());
+            return ${JSON.stringify(options.tags)}.every(tag => listed.includes(tag));
+        })()`);
     }
 }
 
