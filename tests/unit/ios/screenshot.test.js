@@ -1,7 +1,8 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const {
-    parseOptions, parseRenderedChapter, parseBookTitle, buildSeedSql, addSelectedVerseClasses, hasSelectedVerseClass
+    parseOptions, parseRenderedChapter, parseBookTitle, buildSeedSql, addSelectedVerseClasses,
+    hasSelectedVerseClass, getPngDimensions
 } = require('../../../scripts/ios/screenshot');
 
 const locales = ['en', 'de'];
@@ -17,6 +18,9 @@ test('parses passage, tags and assignments', () => {
     assert.equal(options.scrollTo, 16);
     assert.equal(options.redLetters, true);
     assert.equal(parseOptions([...args, '--no-red-letters'], locales).redLetters, false);
+    assert.equal(options.orientation, 'portrait');
+    assert.equal(parseOptions([...args, '--device', 'iPad Pro 13-inch (M5)'], locales).orientation, 'landscape');
+    assert.equal(parseOptions([...args, '--device', 'iPad Pro 13-inch (M5)', '--orientation', 'portrait'], locales).orientation, 'portrait');
 });
 
 test('rejects invalid options', () => {
@@ -27,7 +31,8 @@ test('rejects invalid options', () => {
         ['--passage', 'John.3', '--tags', 'Love', '--assign', 'Hope:John.3.1'],
         ['--passage', 'John.3', '--locale', 'xx'],
         ['--passage', 'John.3', '--translation', 'KJV; rm'],
-        ['--passage', 'John.3', '--theme', 'blue']
+        ['--passage', 'John.3', '--theme', 'blue'],
+        ['--passage', 'John.3', '--orientation', 'diagonal']
     ];
     for (const argv of invalid) assert.throws(() => parseOptions(argv, locales), Error, argv.join(' '));
 });
@@ -54,6 +59,15 @@ test('detects selection only in the requested cached verse', () => {
         '<div class="verse-box verse-nr-92"><div class="verse-text-container"></div></div>';
     assert.equal(hasSelectedVerseClass(html, 91), true);
     assert.equal(hasSelectedVerseClass(html, 92), false);
+});
+
+test('reads the captured PNG orientation from its dimensions', () => {
+    const png = Buffer.alloc(24);
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).copy(png);
+    png.writeUInt32BE(2752, 16);
+    png.writeUInt32BE(2064, 20);
+    assert.deepEqual(getPngDimensions(png), { width: 2752, height: 2064 });
+    assert.throws(() => getPngDimensions(Buffer.alloc(24)), /not a valid PNG/);
 });
 
 test('escapes tag titles and shares one reference per verse', () => {

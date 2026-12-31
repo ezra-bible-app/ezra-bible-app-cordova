@@ -55,6 +55,7 @@ function planRuns(set, { fresh = false, outputDirectory = OUTPUT, timestamp = fo
                         '--translation-language', translationLanguage, '--repository', repository, '--theme', theme,
                         '--passage', shot.passage, '--tags', shot.tags || '', '--assign', shot.assign || '',
                         '--output', output];
+                    if (shot.orientation) args.push('--orientation', shot.orientation);
                     if (shot.topVerse) args.push('--scroll-to', shot.topVerse);
                     if (shot.selectedVerse) args.push('--selected-verse', shot.selectedVerse);
                     if (shot.redLetters === true) args.push('--red-letters');

@@ -21,6 +21,10 @@ function fixture(t) {
     const projectPath = path.join(projectDirectory, 'project.pbxproj');
     fs.writeFileSync(projectPath,
         fs.readFileSync(templateProject, 'utf8').replaceAll('__PROJECT_NAME__', 'App'));
+    const appDirectory = path.join(platformRoot, 'App');
+    fs.mkdirSync(appDirectory, { recursive: true });
+    fs.copyFileSync(path.join(templateRoot, 'App', 'ViewController.swift'),
+        path.join(appDirectory, 'ViewController.swift'));
     const testSourceDirectory = path.join(root, 'tests', 'ios');
     fs.mkdirSync(testSourceDirectory, { recursive: true });
     for (const name of ['EzraSmokeUITests.swift', 'EzraTestSupport.swift', 'EzraScreenshotUITests.swift']) {
@@ -115,6 +119,10 @@ test('creates an idempotent UI-test target, app dependency and shared scheme', (
     assert.equal(fs.readFileSync(projectPath, 'utf8'), firstProject);
     assert.equal(fs.readFileSync(generatedSource, 'utf8'), fs.readFileSync(trackedSource, 'utf8'));
     assert.equal(fs.readFileSync(generatedFixture, 'utf8'), fs.readFileSync(trackedFixture, 'utf8'));
+    const viewController = fs.readFileSync(path.join(root, 'platforms', 'ios', 'App', 'ViewController.swift'), 'utf8');
+    assert.doesNotMatch(viewController, /setNeedsUpdateOfSupportedInterfaceOrientations\(\)/);
+    assert.match(viewController, /requestGeometryUpdate\(\.iOS\(interfaceOrientations: mask\)\)/);
+    assert.match(viewController, /--ezra-screenshot-orientation=/);
 });
 
 test('fails before changing the project when the shared fixture is missing', (t) => {

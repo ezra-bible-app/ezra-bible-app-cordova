@@ -15,6 +15,7 @@ const USAGE = `Usage: npm run screenshot:ios -- --passage John.3 [options]
   --tags "Love,Salvation"
   --assign "Love:John.3.16;Salvation:John.3.16,John.3.17"
   --device "iPhone 17"          Simulator device type
+    --orientation portrait|landscape  Default: landscape for iPad, portrait otherwise
   --runtime 26.2                iOS version (default: newest below 27)
   --locale en                   App language
   --translation KJV             SWORD module
@@ -46,6 +47,7 @@ function parseOptions(argv, availableLocales) {
         allowNegative: true,
         options: {
             passage: string(), tags: string(''), assign: string(''), device: string('iPhone 17'), runtime: string(),
+            orientation: string(),
             locale: string('en'), translation: string('KJV'), 'translation-language': string('English'),
             repository: string('CrossWire'),
             theme: string('light'), 'status-bar': string('clean'), 'scroll-to': string(), output: string(),
@@ -87,12 +89,15 @@ function parseOptions(argv, availableLocales) {
     if (!/^[A-Za-z0-9_]+$/.test(values.translation)) throw new Error('Invalid translation code');
     if (!['light', 'dark'].includes(values.theme)) throw new Error('--theme must be light or dark');
     if (!['clean', 'default'].includes(values['status-bar'])) throw new Error('--status-bar must be clean or default');
+    const orientation = values.orientation || (/^iPad\b/i.test(values.device) ? 'landscape' : 'portrait');
+    if (!['portrait', 'landscape'].includes(orientation)) throw new Error('--orientation must be portrait or landscape');
 
     return {
         passage, tags, assignments,
         scrollTo: values['scroll-to'] ? inPassage(values['scroll-to']) : assignments[0]?.verse,
         selectedVerse: values['selected-verse'] ? inPassage(values['selected-verse']) : null,
         device: values.device,
+        orientation,
         runtime: values.runtime,
         locale: values.locale,
         translation: values.translation,
@@ -156,6 +161,14 @@ function hasSelectedVerseClass(cachedText, absoluteVerseNumber) {
     const nextVerse = /<div\b[^>]*\bverse-nr-\d+\b/.exec(remainingHtml);
     const verseHtml = nextVerse ? remainingHtml.slice(0, nextVerse.index) : remainingHtml;
     return /<div\s+class="verse-text-container[^"]*\bui-selected\b[^"]*"/.test(verseHtml);
+}
+
+function getPngDimensions(image) {
+    const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+    if (image.length < 24 || !image.subarray(0, 8).equals(signature)) {
+        throw new Error('The captured screenshot is not a valid PNG');
+    }
+    return { width: image.readUInt32BE(16), height: image.readUInt32BE(20) };
 }
 
 function buildSeedSql(passage, tags, assignments, verses, date = new Date()) {
@@ -400,6 +413,7 @@ async function capture(context, options) {
         verses: [],
         scrollTo: null,
         selectedVerse: null,
+        orientation: options.orientation,
         tagPanel: false
     };
 
@@ -484,8 +498,15 @@ async function capture(context, options) {
     const attachments = path.join(context.workDirectory, 'attachments');
     execFileSync('xcrun', ['xcresulttool', 'export', 'attachments', '--path', resultBundle, '--output-path', attachments]);
     const manifest = readJson(path.join(attachments, 'manifest.json'));
+    const screenshot = selectScreenshot(manifest, attachments, ['testCapture']);
+    const { width, height } = getPngDimensions(fs.readFileSync(screenshot));
+    const isLandscape = width > height;
+    if (isLandscape !== (options.orientation === 'landscape')) {
+        const actualOrientation = isLandscape ? 'landscape' : 'portrait';
+        throw new Error(`Requested ${options.orientation} screenshot for ${options.device}, but XCTest captured ${actualOrientation} (${width}x${height})`);
+    }
     fs.mkdirSync(path.dirname(options.output), { recursive: true });
-    fs.copyFileSync(selectScreenshot(manifest, attachments, ['testCapture']), options.output);
+    fs.copyFileSync(screenshot, options.output);
     console.log(`Screenshot written to ${options.output}`);
 }
 
@@ -535,5 +556,6 @@ if (require.main === module) {
 }
 
 module.exports = {
-    parseOptions, parseRenderedChapter, parseBookTitle, buildSeedSql, addSelectedVerseClasses, hasSelectedVerseClass
+    parseOptions, parseRenderedChapter, parseBookTitle, buildSeedSql, addSelectedVerseClasses,
+    hasSelectedVerseClass, getPngDimensions
 };

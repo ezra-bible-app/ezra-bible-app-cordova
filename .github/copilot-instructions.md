@@ -134,6 +134,23 @@ on macOS.
   `testCapture` skips re-scrolling references already in the visible verse band,
   and limits positioning drags to 30 attempts so adjacent verses cannot cause a
   long scroll loop.
+- On an iPad Pro 13-inch (M5) with iOS 26.5, XCTest reported a landscape
+  device orientation while the Simulator display and screenshot stayed portrait.
+  Selecting Full-Screen Apps in Settings, changing the launch order, and forcing
+  a portrait-to-landscape transition did not fix it; UIKit rejected the scene
+  geometry request with `UISceneErrorDomain` code `101` because of the windowing
+  mode. Retrying after the scene became foreground-active produced the same
+  error, while root and child controllers supported all orientations and had no
+  presented controller. Safari also stayed portrait on that Simulator, but
+  rotated on a fresh Simulator of the same model and runtime. After selecting
+  Full-Screen Apps and rebooting the original Simulator without erasing it,
+  Safari and Ezra rotated. XCTest's landscape screenshot used portrait-sized
+  PNG pixels with EXIF orientation `8`; the screenshot test normalizes the
+  rendered image before the runner checks its pixel dimensions. Check the final
+  PNG rather than treating the XCTest orientation event as proof of rotation.
+- The tag panel can already be open when the screenshot app launches, including
+  in iPad landscape. Check for the `complementary` panel before tapping its
+  toggle, or the test may close the requested panel instead of opening it.
 - Running `sqlite3` on a missing `ezra.sqlite` creates an empty file. The app
   then skips copying its template and ends up with only 21 `BibleBooks`.
 - WebKit may expose one verse as multiple `StaticText` elements because of

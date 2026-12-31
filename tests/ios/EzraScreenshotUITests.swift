@@ -20,6 +20,7 @@ final class EzraScreenshotUITests: XCTestCase {
         let verses: [Verse]
         let scrollTo: String?
         let selectedVerse: String?
+        let orientation: String
         let tagPanel: Bool
     }
 
@@ -45,7 +46,12 @@ final class EzraScreenshotUITests: XCTestCase {
     }
 
     private func launch() -> XCUIElement? {
-        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        let orientation: UIDeviceOrientation = parameters.orientation == "landscape" ? .landscapeLeft : .portrait
+        XCUIDevice.shared.orientation = orientation
+        app.launchArguments += [
+            "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+            "--ezra-screenshot-orientation=\(parameters.orientation)"
+        ]
         app.launch()
         let webView = app.webViews.firstMatch
         guard webView.waitForExistence(timeout: 45) else {
@@ -119,13 +125,16 @@ final class EzraScreenshotUITests: XCTestCase {
         }
 
         if parameters.tagPanel {
-            let tagPanelButton = webView.buttons["\u{f02c}"].firstMatch
-            guard tagPanelButton.waitForExistence(timeout: 30), tagPanelButton.isHittable else {
-                XCTFail("Tag panel control was not accessible")
-                return
+            let tagPanel = webView.otherElements["complementary"].firstMatch
+            if !tagPanel.exists {
+                let tagPanelButton = webView.buttons["\u{f02c}"].firstMatch
+                guard tagPanelButton.waitForExistence(timeout: 30), tagPanelButton.isHittable else {
+                    XCTFail("Tag panel control was not accessible")
+                    return
+                }
+                tagPanelButton.tap()
             }
-            tagPanelButton.tap()
-            guard webView.otherElements["complementary"].firstMatch.waitForExistence(timeout: 30) else {
+            guard tagPanel.waitForExistence(timeout: 30) else {
                 XCTFail("Tag panel did not open")
                 return
             }
@@ -133,7 +142,13 @@ final class EzraScreenshotUITests: XCTestCase {
         }
 
         Thread.sleep(forTimeInterval: 2)
-        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        let image = XCUIScreen.main.screenshot().image
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = image.scale
+        let data = UIGraphicsImageRenderer(size: image.size, format: format).pngData { _ in
+            image.draw(in: CGRect(origin: .zero, size: image.size))
+        }
+        let screenshot = XCTAttachment(data: data, uniformTypeIdentifier: "public.png")
         screenshot.name = "Ezra app screen"
         screenshot.lifetime = .keepAlways
         add(screenshot)

@@ -8,6 +8,42 @@ const FIXTURE_NAME = 'EzraSmokeScenarios.json';
 const SOURCE_NAMES = [TEST_NAME, 'EzraTestSupport', 'EzraScreenshotUITests'].map(name => `${name}.swift`);
 const TEST_BUNDLE_ID = 'net.ezrabibleapp.cordova.uitests';
 const UI_TEST_PRODUCT_TYPE = 'com.apple.product-type.bundle.ui-testing';
+const SCREENSHOT_ORIENTATION_MARKER = '// Ezra screenshot orientation';
+
+function configureScreenshotOrientation(platformRoot) {
+  const viewControllerPath = path.join(platformRoot, 'App', 'ViewController.swift');
+  if (!fs.existsSync(viewControllerPath)) {
+    throw new Error(`Generated iOS ViewController not found: ${viewControllerPath}`);
+  }
+
+  let source = fs.readFileSync(viewControllerPath, 'utf8');
+  if (source.includes(SCREENSHOT_ORIENTATION_MARKER)) return;
+
+  const emptyController = 'class ViewController: MainViewController {\n}';
+  if (!source.includes(emptyController)) {
+    throw new Error(`Could not find the Cordova ViewController template in ${viewControllerPath}`);
+  }
+
+  source = source.replace('import Cordova\n', 'import Cordova\nimport UIKit\n');
+  source = source.replace(emptyController, `class ViewController: MainViewController {
+  ${SCREENSHOT_ORIENTATION_MARKER}
+  override func viewDidAppear(_ animated: Bool) {
+    super.viewDidAppear(animated)
+    guard #available(iOS 16.0, *),
+        let windowScene = view.window?.windowScene,
+        let orientationArgument = ProcessInfo.processInfo.arguments.first(where: {
+          $0.hasPrefix("--ezra-screenshot-orientation=")
+        }) else { return }
+
+    let orientation = orientationArgument.split(separator: "=").last
+    let mask: UIInterfaceOrientationMask = orientation == "landscape" ? .landscape : .portrait
+    windowScene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { error in
+      NSLog("Could not apply screenshot orientation: %@", error.localizedDescription)
+    }
+  }
+}`);
+  fs.writeFileSync(viewControllerPath, source);
+}
 
 function removeTargetDependency(project, sourceTarget, dependencyTargetId) {
     const dependencySection = project.hash.project.objects.PBXTargetDependency;
@@ -104,6 +140,7 @@ module.exports = function(context) {
     if (!fs.existsSync(trackedFixture)) {
       throw new Error(`Shared smoke fixture not found: ${trackedFixture}`);
     }
+    configureScreenshotOrientation(platformRoot);
 
     const { ConfigParser } = context.requireCordovaModule('cordova-common');
     const config = new ConfigParser(path.join(root, 'config.xml'));
