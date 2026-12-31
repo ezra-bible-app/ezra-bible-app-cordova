@@ -15,6 +15,8 @@ test('parses passage, tags and assignments', () => {
         { tag: 'Love', verse: 16 }, { tag: 'Salvation', verse: 16 }, { tag: 'Salvation', verse: 17 }
     ]);
     assert.equal(options.scrollTo, 16);
+    assert.equal(options.redLetters, true);
+    assert.equal(parseOptions([...args, '--no-red-letters'], locales).redLetters, false);
 });
 
 test('rejects invalid options', () => {

@@ -22,6 +22,8 @@ const USAGE = `Usage: npm run screenshot:ios -- --passage John.3 [options]
   --translation-language English  Language of the module in the module assistant
   --theme light|dark
   --status-bar clean|default
+    --red-letters                Highlight Jesus' words in red (default: on)
+    --no-red-letters             Disable red-letter highlighting
   --tag-panel                   Show the tag panel
   --scroll-to John.3.16         Default: first assigned verse
   --selected-verse John.3.16    Select this verse after startup
@@ -41,11 +43,13 @@ function parseOptions(argv, availableLocales) {
     const string = fallback => ({ type: 'string', ...(fallback !== undefined && { default: fallback }) });
     const { values } = parseArgs({
         args: argv,
+        allowNegative: true,
         options: {
             passage: string(), tags: string(''), assign: string(''), device: string('iPhone 17'), runtime: string(),
             locale: string('en'), translation: string('KJV'), 'translation-language': string('English'),
             repository: string('CrossWire'),
             theme: string('light'), 'status-bar': string('clean'), 'scroll-to': string(), output: string(),
+            'red-letters': { type: 'boolean', default: true },
             'tag-panel': { type: 'boolean', default: false }, 'selected-verse': string(), 'skip-build': { type: 'boolean', default: false },
             reset: { type: 'boolean', default: false }, help: { type: 'boolean', default: false }
         }
@@ -95,6 +99,7 @@ function parseOptions(argv, availableLocales) {
         translationLanguage: values['translation-language'],
         repository: values.repository,
         theme: values.theme,
+        redLetters: values['red-letters'],
         cleanStatusBar: values['status-bar'] === 'clean',
         tagPanel: values['tag-panel'],
         skipBuild: values['skip-build'],
@@ -405,6 +410,7 @@ async function capture(context, options) {
         appLocale: options.locale,
         useNightMode: options.theme === 'dark',
         showTags: true,
+        redLetters: options.redLetters,
         ezraScreenshotSelectedVerse: options.selectedVerse ? `${options.passage.book}.${options.passage.chapter}.${options.selectedVerse}` : undefined,
         bookLoadingMode: 'open-chapters-all-books',
         bibleTranslation: options.translation

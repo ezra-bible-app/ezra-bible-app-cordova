@@ -57,6 +57,8 @@ function planRuns(set, { fresh = false, outputDirectory = OUTPUT, timestamp = fo
                         '--output', output];
                     if (shot.topVerse) args.push('--scroll-to', shot.topVerse);
                     if (shot.selectedVerse) args.push('--selected-verse', shot.selectedVerse);
+                    if (shot.redLetters === true) args.push('--red-letters');
+                    else if (shot.redLetters === false) args.push('--no-red-letters');
                     if (shot.tagPanel) args.push('--tag-panel');
                     // Each Simulator has its own build, shared by all its screenshots.
                     const simulator = `${device}/${translation}`;
