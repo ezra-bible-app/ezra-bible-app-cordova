@@ -21,7 +21,7 @@
       "name": "john-3",
       "passage": "John.3",
       "tags": "Love,Salvation",
-      "assign": "Love:John.3.16;Salvation:John.3.16",
+      "assign": "Love:John.3.16;Salvation:John.3.16,John.3.17",
       "tagPanel": true,
       "targetVerse": "John.3.16"
     }

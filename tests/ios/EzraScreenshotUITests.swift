@@ -105,7 +105,6 @@ final class EzraScreenshotUITests: XCTestCase {
                 XCTFail("Verse \(verse.label) was not found")
                 return
             }
-            scroll(to: reference, in: webView, drag: 0.30...0.70)
             let top = reference.frame.minY
             let next = verse.nextLabel.map { webView.staticTexts[$0].firstMatch }
             let bottom = next.map { $0.frame.minY } ?? webView.frame.maxY
@@ -132,15 +131,6 @@ final class EzraScreenshotUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 3)
         }
 
-        if let label = parameters.scrollTo {
-            let reference = webView.staticTexts[label].firstMatch
-            guard reference.waitForExistence(timeout: 60) else {
-                XCTFail("Verse \(label) was not found")
-                return
-            }
-            scroll(to: reference, in: webView, drag: parameters.tagPanel ? 0.20...0.40 : 0.30...0.70)
-        }
-
         Thread.sleep(forTimeInterval: 2)
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screenshot.name = "Ezra app screen"
@@ -148,21 +138,4 @@ final class EzraScreenshotUITests: XCTestCase {
         add(screenshot)
     }
 
-    // Stops early at the end of the chapter, where the position no longer changes.
-    private func scroll(to reference: XCUIElement, in webView: XCUIElement, drag: ClosedRange<CGFloat>) {
-        var previous = CGFloat.greatestFiniteMagnitude
-        for _ in 0..<80 {
-            let position = reference.frame.midY
-            if abs(position - previous) < 1 { break }
-            previous = position
-            let band: ClosedRange<CGFloat>
-            if UIDevice.current.userInterfaceIdiom == .pad {
-                band = parameters.tagPanel ? 0.12...0.16 : 0.10...0.14
-            } else {
-                band = parameters.tagPanel ? 0.12...0.30 : 0.15...0.35
-            }
-            if band.contains((position - webView.frame.minY) / webView.frame.height) { break }
-            scrollIntoBand(reference, in: webView, band: band, drag: drag, attempts: 1)
-        }
-    }
 }

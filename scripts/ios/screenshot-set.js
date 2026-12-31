@@ -8,6 +8,28 @@ const { parseOptions } = require('./screenshot');
 const ROOT = path.resolve(__dirname, '../..');
 const OUTPUT = path.join(ROOT, 'screenshots');
 
+function shutdownScreenshotSetSimulators() {
+    const result = spawnSync('xcrun', ['simctl', 'list', '-j', 'devices'], { encoding: 'utf8' });
+    if (result.status !== 0 || !result.stdout) return;
+    const data = JSON.parse(result.stdout);
+    for (const devices of Object.values(data.devices || {})) {
+        for (const device of devices) {
+            if (device.name?.startsWith('Ezra screenshots ') && device.state === 'Booted') {
+                spawnSync('xcrun', ['simctl', 'shutdown', device.udid], { stdio: 'ignore' });
+            }
+        }
+    }
+}
+
+function handleScreenshotSetInterrupt(signal) {
+    console.log('\nCtrl+C interrupted the screenshot set; shutting down running Ezra screenshot Simulators ...');
+    shutdownScreenshotSetSimulators();
+    process.exit(signal === 'SIGTERM' ? 143 : 130);
+}
+
+process.once('SIGINT', () => handleScreenshotSetInterrupt('SIGINT'));
+process.once('SIGTERM', () => handleScreenshotSetInterrupt('SIGTERM'));
+
 function formatTimestamp(date) {
     const pad = value => String(value).padStart(2, '0');
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}_${pad(date.getHours())}-${pad(date.getMinutes())}-${pad(date.getSeconds())}`;
@@ -65,17 +87,28 @@ function main(argv) {
 
     const failed = [];
     const broken = new Set();
-    runs.forEach(({ args, output }, index) => {
+    let setInterrupted = false;
+    for (const [index, { args, output }] of runs.entries()) {
+        if (setInterrupted) break;
         const name = path.relative(runDirectory, output);
         console.log(`\n[${index + 1}/${runs.length}] ${name}`);
         const simulator = `${args[1]}/${args[5]}`;
-        // Without the build from a Simulator's first run, later --skip-build runs would fail or be stale.
-        if (broken.has(simulator) ||
-            spawnSync(process.execPath, [path.join(__dirname, 'screenshot.js'), ...args], { stdio: 'inherit' }).status !== 0) {
+        // Sending Ctrl+C is handled by the parent and child; neither may start another variant.
+        if (broken.has(simulator)) {
+            failed.push(name);
+            continue;
+        }
+        const child = spawnSync(process.execPath, [path.join(__dirname, 'screenshot.js'), ...args], { stdio: 'inherit' });
+        if (child.signal) {
+            setInterrupted = true;
+            shutdownScreenshotSetSimulators();
+            process.exit(child.signal === 'SIGTERM' ? 143 : 130);
+        }
+        if (child.status !== 0) {
             if (!args.includes('--skip-build')) broken.add(simulator);
             failed.push(name);
         }
-    });
+    }
     console.log(`\n${runs.length - failed.length} of ${runs.length} screenshots written to ${runDirectory}`);
     if (failed.length) {
         console.error(`Failed:\n  ${failed.join('\n  ')}`);

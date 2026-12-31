@@ -129,6 +129,11 @@ on macOS.
   dedicated Simulator; it depends on the app's `config.json`, `html-cache.json`
   and database formats. For iOS 27 it installs the translation on an older
   Simulator and copies `.sword`, as XCTest loses the module assistant there.
+  Recent screenshot set timings on iPhone 17/iOS 26.5: build about 55 s,
+  `testRenderPassage` about 26 s, and `testCapture` typically 1–2 min.
+  `testCapture` skips re-scrolling references already in the visible verse band,
+  and limits positioning drags to 30 attempts so adjacent verses cannot cause a
+  long scroll loop.
 - Running `sqlite3` on a missing `ezra.sqlite` creates an empty file. The app
   then skips copying its template and ends up with only 21 `BibleBooks`.
 - WebKit may expose one verse as multiple `StaticText` elements because of

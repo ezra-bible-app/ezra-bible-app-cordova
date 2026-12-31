@@ -109,7 +109,8 @@ function parseRenderedChapter(html, book, chapter) {
         const anchor = new RegExp(`name="[^"]* ${book} (\\d+):(\\d+)"`).exec(segment);
         const label = /class="verse-reference-content"[^>]*>([^<]+)</.exec(segment);
         if (!absolute || !anchor || !label || Number(anchor[1]) !== chapter) continue;
-        verses.push({ verse: Number(anchor[2]), absolute: Number(absolute[1]), label: label[1].trim() });
+        const fullName = /name="([^"]+)"/.exec(segment);
+        verses.push({ verse: Number(anchor[2]), absolute: Number(absolute[1]), label: label[1].trim(), anchor: fullName?.[1] || null });
     }
     return verses;
 }
@@ -161,6 +162,24 @@ function trySimctl(...args) {
     spawnSync('xcrun', ['simctl', ...args], { stdio: 'ignore' });
 }
 
+const activeScreenshotSimulators = new Set();
+
+function shutdownActiveScreenshotSimulators() {
+    for (const udid of activeScreenshotSimulators) {
+        trySimctl('shutdown', udid);
+    }
+    activeScreenshotSimulators.clear();
+}
+
+function handleScreenshotInterrupt(signal) {
+    console.log(`\nCtrl+C interrupted the screenshot run; shutting down active Simulators ...`);
+    shutdownActiveScreenshotSimulators();
+    process.exit(signal === 'SIGTERM' ? 143 : 130);
+}
+
+process.once('SIGINT', () => handleScreenshotInterrupt('SIGINT'));
+process.once('SIGTERM', () => handleScreenshotInterrupt('SIGTERM'));
+
 function readJson(file, fallback) {
     return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : fallback;
 }
@@ -199,6 +218,7 @@ function findOrCreateSimulator(options) {
     udid = udid || simctl('create', name, type.identifier, runtime.identifier);
     console.log(`Using Simulator "${name}" (${udid})`);
     simctl('bootstatus', udid, '-b');
+    activeScreenshotSimulators.add(udid);
     // The module assistant is only reliable under XCTest on an iPhone 17 below iOS 27.
     const needsHelper = installRuntime && (parseInt(runtime.version, 10) >= 27 || options.device !== 'iPhone 17');
     return { udid, installRuntime: needsHelper ? installRuntime.version : null };
@@ -280,7 +300,7 @@ function updateConfig(udid, settings) {
     writeJson(file, config);
 }
 
-function writeTab(udid, options, bookTitle) {
+function writeTab(udid, options, bookTitle, targetAnchor=null) {
     const { book, chapter } = options.passage;
     writeJson(path.join(dataDirectory(udid), 'html-cache.json'), {
         tabConfiguration: [{
@@ -289,7 +309,7 @@ function writeTab(udid, options, bookTitle) {
             referenceBookTitle: bookTitle?.reference || book,
             bibleTranslationId: options.translation,
             secondBibleTranslationId: null,
-            location: null,
+            location: targetAnchor || null,
             cachedText: null
         }],
         selectedTabIndex: 0
@@ -377,7 +397,8 @@ async function capture(context, options) {
     if (!verses.length) throw new Error(`The app did not render ${book}.${chapter} in ${options.translation}`);
 
     sqlite(buildSeedSql(options.passage, options.tags, options.assignments, verses));
-    writeTab(udid, options, parseBookTitle(cache.bookSelectionMenuCache, book));
+    const target = options.scrollTo ? verses.find(candidate => candidate.verse === options.scrollTo) : null;
+    writeTab(udid, options, parseBookTitle(cache.bookSelectionMenuCache, book), target?.anchor || null);
 
     const rendered = verse => {
         const index = verses.findIndex(candidate => candidate.verse === verse);

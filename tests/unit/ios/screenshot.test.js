@@ -34,7 +34,7 @@ test('reads verses and book titles from the app cache', () => {
     const html = '<div class="verse-box" abs-verse-nr="91" verse-bible-book-short="John">' +
         '<a class="nav" name="verse-list-tabs-1-1 John 3:16"></a>' +
         '<div class="verse-reference-content">3,16</div></div>';
-    assert.deepEqual(parseRenderedChapter(html, 'John', 3), [{ verse: 16, absolute: 91, label: '3,16' }]);
+    assert.deepEqual(parseRenderedChapter(html, 'John', 3), [{ verse: 16, absolute: 91, label: '3,16', anchor: 'verse-list-tabs-1-1 John 3:16' }]);
     assert.deepEqual(parseBookTitle('<a href="John" book-name="John">Johannes</a>', 'John'),
         { title: 'Johannes', reference: 'John' });
 });
