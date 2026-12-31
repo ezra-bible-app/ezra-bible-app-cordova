@@ -15,8 +15,8 @@ const APK = path.join(ROOT, 'platforms/android/app/build/outputs/apk/debug/app-d
 const USAGE = `Usage: npm run screenshot:android -- --passage John.3 [options]
   --tags "Love,Salvation"
   --assign "Love:John.3.16;Salvation:John.3.16,John.3.17"
-  --device "Pixel 9"
-  --orientation portrait|landscape
+  --device "Pixel 9"             Pixel Tablet uses tablet-sized display metrics
+  --orientation portrait|landscape  Default: landscape for tablets, portrait otherwise
   --locale en
   --translation KJV
   --translation-language English
@@ -216,6 +216,9 @@ async function preparePage(webView, options) {
         await ipcSettings.set('useNightMode', ${options.theme === 'dark'});
         await ipcSettings.set('showTags', true);
         await ipcSettings.set('redLetters', ${options.redLetters});
+        const redLetterOption = document.getElementById('redLetterOption');
+        if (!redLetterOption?.loadOptionFromSettings) throw new Error('Red letters option not found');
+        await redLetterOption.loadOptionFromSettings();
         await ipcSettings.set('bookLoadingMode', 'open-chapters-all-books');
         await ipcSettings.set('bibleTranslation', ${JSON.stringify(options.translation)});
         await ipcNsi.refreshLocalModuleSnapshot();
@@ -300,6 +303,13 @@ async function applyScreenshotLayout(webView, options) {
         await option.setOptionChecked();
         app_controller.optionsMenu.showOrHideVerseTagsBasedOnOption();
         const tabElement = document.getElementById(app_controller.tab_controller.getTab().elementId);
+        app_controller.optionsMenu.renderRedLettersBasedOnOption();
+        const redLetterOption = document.getElementById('redLetterOption');
+        const verseList = tabElement?.querySelector('.verse-list');
+        if (redLetterOption?.isChecked !== ${options.redLetters} ||
+            !verseList || verseList.classList.contains('verse-list-with-red-letters') !== ${options.redLetters}) {
+            throw new Error('Red letters option was not applied to the active verse list');
+        }
         const findVerse = verse => {
             const suffix = ' ' + ${JSON.stringify(options.passage.book)} + ' ' +
                 ${options.passage.chapter} + ':' + verse;
@@ -347,11 +357,95 @@ async function applyScreenshotLayout(webView, options) {
     }
 }
 
-function captureScreenshot(output) {
+function captureScreenshot(output, orientation, expected, adbCall = adb) {
+    const image = adbCall(['exec-out', 'screencap', '-p'], { encoding: 'buffer' });
+    const { width, height } = getPngDimensions(image);
+    if (width === height || (width > height) !== (orientation === 'landscape')) {
+        throw new Error(`Requested ${orientation} screenshot, but capture was ${width}x${height}`);
+    }
+    if (width !== expected.width || height !== expected.height) {
+        throw new Error(`Expected ${expected.width}x${expected.height} screenshot, but capture was ${width}x${height}`);
+    }
     fs.mkdirSync(path.dirname(output), { recursive: true });
-    fs.writeFileSync(output, adb(['exec-out', 'screencap', '-p'], { encoding: 'buffer' }));
-    const dimensions = getPngDimensions(fs.readFileSync(output));
-    return dimensions;
+    fs.writeFileSync(output, image);
+    return { width, height };
+}
+
+function displayOverrides(adbCall) {
+    const size = adbCall(['shell', 'wm', 'size']);
+    const density = adbCall(['shell', 'wm', 'density']);
+    const physical = /^Physical size:\s*(\d+)x(\d+)\s*$/m.exec(size);
+    const sizeOverride = /^Override size:\s*(\d+)x(\d+)\s*$/m.exec(size);
+    const physicalDensity = /^Physical density:\s*(\d+)\s*$/m.exec(density);
+    const densityOverride = /^Override density:\s*(\d+)\s*$/m.exec(density);
+    if (!physical || !physicalDensity) throw new Error('Could not read emulator display metrics');
+    return {
+        width: Number((sizeOverride || physical)[1]),
+        height: Number((sizeOverride || physical)[2]),
+        size: sizeOverride ? `${sizeOverride[1]}x${sizeOverride[2]}` : 'reset',
+        densityValue: Number((densityOverride || physicalDensity)[1]),
+        density: densityOverride ? densityOverride[1] : 'reset'
+    };
+}
+
+async function withEmulatorDisplay(adbCall, options, action, wait = waitFor) {
+    const setting = name => {
+        const value = adbCall(['shell', 'settings', 'get', 'system', name]).trim();
+        if (!/^(null|\d+)$/.test(value)) throw new Error(`Invalid Android ${name}: ${value}`);
+        return value;
+    };
+    const rotation = setting('user_rotation');
+    const autoRotation = setting('accelerometer_rotation');
+    const tablet = /^Pixel Tablet$/i.test(options.device);
+    const metrics = displayOverrides(adbCall);
+    const expected = tablet ? { width: 1600, height: 2560 } : metrics;
+    if (expected.width === expected.height) throw new Error('Cannot infer rotation for a square emulator display');
+    const restoreSetting = (name, value) => adbCall(['shell', 'settings', value === 'null' ? 'delete' : 'put',
+        'system', name, ...(value === 'null' ? [] : [value])]);
+    const naturalLandscape = expected.width > expected.height;
+    const rotate = naturalLandscape !== (options.orientation === 'landscape');
+    const { width, height } = rotate
+        ? { width: expected.height, height: expected.width }
+        : expected;
+    const waitForDisplay = () => wait(`emulator display ${width}x${height}`, () => {
+        const actual = getPngDimensions(adbCall(['exec-out', 'screencap', '-p'], { encoding: 'buffer' }));
+        return actual.width === width && actual.height === height;
+    }, 30000);
+
+    let actionError;
+    try {
+        if (tablet) {
+            adbCall(['shell', 'wm', 'size', '1600x2560']);
+            adbCall(['shell', 'wm', 'density', '280']);
+            const applied = displayOverrides(adbCall);
+            if (applied.width !== 1600 || applied.height !== 2560 || applied.densityValue !== 280) {
+                throw new Error('Could not apply tablet display metrics');
+            }
+        }
+        adbCall(['shell', 'settings', 'put', 'system', 'accelerometer_rotation', '0']);
+        adbCall(['shell', 'settings', 'put', 'system', 'user_rotation', rotate ? '1' : '0']);
+        return await action(waitForDisplay, { width, height });
+    } catch (error) {
+        actionError = error;
+        throw error;
+    } finally {
+        const errors = [];
+        for (const restore of [
+            ...(tablet ? [
+                () => adbCall(['shell', 'wm', 'size', metrics.size]),
+                () => adbCall(['shell', 'wm', 'density', metrics.density])
+            ] : []),
+            () => restoreSetting('user_rotation', rotation),
+            () => restoreSetting('accelerometer_rotation', autoRotation)
+        ]) {
+            try { restore(); } catch (error) { errors.push(error); }
+        }
+        if (errors.length) {
+            const allErrors = actionError ? [actionError, ...errors] : errors;
+            throw new AggregateError(allErrors,
+                `Could not restore emulator display settings: ${allErrors.map(error => error.message).join('; ')}`);
+        }
+    }
 }
 
 function parseOptions(argv, availableLocales) {
@@ -369,24 +463,28 @@ async function main(argv) {
     if (!fs.existsSync(apk)) throw new Error(`APK not found: ${apk}`);
 
     try {
-        adb(['uninstall', PACKAGE]);
-        adb(['logcat', '-b', 'all', '-c']);
-        adb(['install', apk], { timeout: 300000 });
-        await withWebView(startApp, async webView => {
-            await confirmPrivacyOptions(webView);
-            await installModule(webView, options);
-            await preparePage(webView, options);
-            await renderChapter(webView, options);
-            await applyScreenshotLayout(webView, options);
-            await sleep(3000);
-            webView.checkExceptions();
-            await dismissLauncherAnr(adb, () => {});
-            const { width, height } = captureScreenshot(options.output);
-            const landscape = width > height;
-            if (landscape !== (options.orientation === 'landscape')) {
-                throw new Error(`Requested ${options.orientation} screenshot, but capture was ${landscape ? 'landscape' : 'portrait'} (${width}x${height})`);
+        adb(['shell', 'am', 'force-stop', PACKAGE]);
+        await withEmulatorDisplay(adb, options, async (waitForDisplay, dimensions) => {
+            adb(['uninstall', PACKAGE]);
+            adb(['logcat', '-b', 'all', '-c']);
+            adb(['install', apk], { timeout: 300000 });
+            try {
+                await withWebView(startApp, async webView => {
+                    await waitForDisplay();
+                    await confirmPrivacyOptions(webView);
+                    await installModule(webView, options);
+                    await preparePage(webView, options);
+                    await renderChapter(webView, options);
+                    await applyScreenshotLayout(webView, options);
+                    await sleep(3000);
+                    webView.checkExceptions();
+                    await dismissLauncherAnr(adb, () => {});
+                    captureScreenshot(options.output, options.orientation, dimensions);
+                    console.log(`Screenshot written to ${options.output}`);
+                });
+            } finally {
+                adb(['shell', 'am', 'force-stop', PACKAGE]);
             }
-            console.log(`Screenshot written to ${options.output}`);
         });
     } finally {
         if (forwardedPort) adb(['forward', '--remove', `tcp:${forwardedPort}`]);
@@ -407,5 +505,6 @@ if (require.main === module) {
 
 module.exports = {
     parseOptions, parseReference, parseRenderedChapter, parseBookTitle, getPngDimensions,
-    findEmulator, captureScreenshot, preparePage, renderChapter, seedAnnotations, applyScreenshotLayout, WebView, withWebView
+    findEmulator, captureScreenshot, displayOverrides, withEmulatorDisplay, preparePage, renderChapter,
+    seedAnnotations, applyScreenshotLayout, WebView, withWebView
 };

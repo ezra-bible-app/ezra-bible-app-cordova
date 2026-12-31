@@ -63,7 +63,8 @@ function parseOptions(argv, availableLocales, platform = 'ios', root = path.reso
     if (!/^[A-Za-z0-9_]+$/.test(values.translation)) throw new Error('Invalid translation code');
     if (!['light', 'dark'].includes(values.theme)) throw new Error('--theme must be light or dark');
     if (!['clean', 'default'].includes(values['status-bar'])) throw new Error('--status-bar must be clean or default');
-    const orientation = values.orientation || (/^iPad\b/i.test(values.device) ? 'landscape' : 'portrait');
+    const tablet = platform === 'android' ? /\btablet\b/i.test(values.device) : /^iPad\b/i.test(values.device);
+    const orientation = values.orientation || (tablet ? 'landscape' : 'portrait');
     if (!['portrait', 'landscape'].includes(orientation)) throw new Error('--orientation must be portrait or landscape');
 
     return {

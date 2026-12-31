@@ -83,7 +83,18 @@ npm run screenshot:android -- --passage John.3 --tags "Love,Salvation" \
 Set `ANDROID_SERIAL` when more than one emulator is running. The runner reuses
 the screenshot argument parsing and seeding conventions from iOS, installs the
 selected module, prepares the chapter, and captures the emulator with `adb
-screencap`.
+screencap`. Phones default to portrait and tablets to landscape;
+`--orientation` overrides the default. The runner temporarily changes emulator
+rotation and restores its previous settings afterward.
 
 `npm run screenshot:android-set` generates every combination listed in
-`scripts/android/screenshots.json` into `screenshots/`.
+`scripts/android/screenshots.json` into `screenshots/`. CI uses one Pixel 6
+emulator: device names are labels, not different emulator models. For `Pixel
+Tablet`, the runner temporarily sets the display to 1600x2560 at 280 dpi,
+producing a 2560x1600 landscape capture with a tablet-sized layout. It restores
+any previous size and density overrides afterward. Other device labels use the
+running emulator's existing display metrics.
+
+The Android set disables red-letter highlighting, matching the iOS set.
+Individual captures accept `--red-letters` or `--no-red-letters`; visible
+highlighting also depends on the translation providing Jesus-word markup.

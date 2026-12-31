@@ -1,12 +1,14 @@
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const { createHash } = require('node:crypto');
+const fs = require('node:fs');
 const http = require('node:http');
+const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 const {
-    parseOptions, parseRenderedChapter, getPngDimensions, findEmulator,
+    parseOptions, parseRenderedChapter, getPngDimensions, findEmulator, captureScreenshot, withEmulatorDisplay,
     preparePage, renderChapter, seedAnnotations, applyScreenshotLayout, WebView, withWebView
 } = require('../../../scripts/android/screenshot');
 const { planRuns } = require('../../../scripts/android/screenshot-set');
@@ -37,6 +39,110 @@ test('rejects invalid Android screenshot options', () => {
     ]) assert.throws(() => parseOptions(invalid, locales), Error);
 });
 
+test('defaults tablets to landscape while honoring explicit orientations', () => {
+    assert.equal(parseOptions([...args, '--device', 'Pixel Tablet'], locales).orientation, 'landscape');
+    assert.equal(parseOptions([...args, '--device', 'Pixel Tablet', '--orientation', 'portrait'], locales).orientation, 'portrait');
+    assert.equal(parseOptions([...args, '--device', 'Pixel 9', '--orientation', 'landscape'], locales).orientation, 'landscape');
+});
+
+function png(width, height) {
+    const image = Buffer.alloc(24);
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).copy(image);
+    image.writeUInt32BE(width, 16);
+    image.writeUInt32BE(height, 20);
+    return image;
+}
+
+function fakeDisplay({ size = null, density = null, rotation = '2', autoRotation = '1' } = {}) {
+    const calls = [];
+    const state = { size, density, user_rotation: rotation, accelerometer_rotation: autoRotation };
+    const adb = args => {
+        calls.push(args);
+        const command = args.join(' ');
+        if (command === 'shell wm size') return `Physical size: 1080x2400\n${state.size ? `Override size: ${state.size}\n` : ''}`;
+        if (command === 'shell wm density') return `Physical density: 420\n${state.density ? `Override density: ${state.density}\n` : ''}`;
+        if (args.slice(0, 4).join(' ') === 'shell settings get system') return state[args[4]] ?? 'null';
+        if (args.slice(0, 4).join(' ') === 'shell settings put system') { state[args[4]] = args[5]; return ''; }
+        if (args.slice(0, 4).join(' ') === 'shell settings delete system') { state[args[4]] = null; return ''; }
+        if (args.slice(0, 3).join(' ') === 'shell wm size') { state.size = args[3] === 'reset' ? null : args[3]; return ''; }
+        if (args.slice(0, 3).join(' ') === 'shell wm density') { state.density = args[3] === 'reset' ? null : args[3]; return ''; }
+        if (command === 'exec-out screencap -p') {
+            const [width, height] = (state.size || '1080x2400').split('x').map(Number);
+            return state.user_rotation === '1' ? png(height, width) : png(width, height);
+        }
+        throw new Error(`Unexpected adb command: ${command}`);
+    };
+    return { adb, state, calls };
+}
+
+test('uses tablet display metrics and restores existing overrides after capture', async () => {
+    const display = fakeDisplay({ size: '900x1600', density: '360', rotation: null, autoRotation: '1' });
+    const options = parseOptions([...args, '--device', 'Pixel Tablet'], locales);
+    await withEmulatorDisplay(display.adb, options, async waitForDisplay => {
+        assert.deepEqual(display.state, { size: '1600x2560', density: '280', user_rotation: '1', accelerometer_rotation: '0' });
+        await waitForDisplay();
+    }, async (description, check) => assert.equal(check(), true, description));
+    assert.deepEqual(display.state, { size: '900x1600', density: '360', user_rotation: null, accelerometer_rotation: '1' });
+});
+
+test('honors portrait orientation for the tablet display', async () => {
+    const display = fakeDisplay();
+    await withEmulatorDisplay(display.adb, { device: 'Pixel Tablet', orientation: 'portrait' },
+        async (waitForDisplay, dimensions) => {
+            assert.equal(display.state.user_rotation, '0');
+            assert.deepEqual(dimensions, { width: 1600, height: 2560 });
+            await waitForDisplay();
+        }, async (description, check) => assert.equal(check(), true, description));
+});
+
+test('restores display settings after setup or capture fails', async () => {
+    for (const failSetup of [true, false]) {
+        const display = fakeDisplay();
+        const adb = command => {
+            if (failSetup && command.join(' ') === 'shell wm density 280') throw new Error('setup failed');
+            return display.adb(command);
+        };
+        await assert.rejects(withEmulatorDisplay(adb, { device: 'Pixel Tablet', orientation: 'landscape' },
+            async () => { throw new Error('capture failed'); }), failSetup ? /setup failed/ : /capture failed/);
+        assert.deepEqual(display.state, { size: null, density: null, user_rotation: '2', accelerometer_rotation: '1' });
+    }
+});
+
+test('attempts every restoration and reports both capture and restoration errors', async () => {
+    const display = fakeDisplay();
+    const adb = command => {
+        if (command.join(' ') === 'shell wm size reset') throw new Error('restore size failed');
+        return display.adb(command);
+    };
+    await assert.rejects(withEmulatorDisplay(adb, { device: 'Pixel Tablet', orientation: 'landscape' },
+        async () => { throw new Error('capture failed'); }), /capture failed; restore size failed/);
+    assert.equal(display.state.density, null);
+    assert.equal(display.state.user_rotation, '2');
+    assert.equal(display.state.accelerometer_rotation, '1');
+});
+
+test('rotates phones only when requested and waits for the foreground display', async () => {
+    const display = fakeDisplay();
+    await withEmulatorDisplay(display.adb, { device: 'Pixel 9', orientation: 'landscape' }, async waitForDisplay => {
+        assert.equal(display.state.user_rotation, '1');
+        await waitForDisplay();
+    }, async (description, check) => assert.equal(check(), true, description));
+    assert.equal(display.state.user_rotation, '2');
+    assert.equal(display.calls.some(call => call.slice(0, 3).join(' ') === 'shell wm size' && call.length === 4), false);
+});
+
+test('rejects wrong screenshot orientation without overwriting the output', t => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ezra-screenshot-test-'));
+    t.after(() => fs.rmSync(directory, { recursive: true }));
+    const output = path.join(directory, 'image.png');
+    fs.writeFileSync(output, 'existing');
+    const dimensions = { width: 2560, height: 1600 };
+    assert.throws(() => captureScreenshot(output, 'landscape', dimensions, () => png(1080, 2400)), /1080x2400/);
+    assert.throws(() => captureScreenshot(output, 'landscape', dimensions, () => png(2400, 1080)), /Expected 2560x1600/);
+    assert.equal(fs.readFileSync(output, 'utf8'), 'existing');
+    assert.deepEqual(captureScreenshot(output, 'landscape', dimensions, () => png(2560, 1600)), dimensions);
+});
+
 test('reads rendered verses for Android chapter seeding', () => {
     const html = '<div class="verse-box" abs-verse-nr="91" verse-bible-book-short="John">' +
         '<a class="nav" name="verse-list-tabs-1-1 John 3:16"></a>' +
@@ -65,27 +171,38 @@ test('plans Android screenshot sets', () => {
     const runs = planRuns(set, { outputDirectory: '/tmp/screenshots', timestamp: 'test' });
     assert.equal(runs.length, set.devices.length * set.languages.length * set.themes.length * set.screenshots.length);
     assert.equal(new Set(runs.map(run => run.output)).size, runs.length);
-    for (const { args } of runs) assert.doesNotThrow(() => parseOptions(args, locales));
+    for (const { args } of runs) {
+        const options = parseOptions(args, locales);
+        assert.equal(options.orientation, options.device === 'Pixel Tablet' ? 'landscape' : 'portrait');
+    }
     assert.throws(() => planRuns({ ...set, screenshots: [{ name: '../x', passage: 'John.3' }] }), /Invalid screenshot name/);
 });
 
 test('activates the installed translation and closes the first-run assistant', async () => {
     const calls = [];
+    const settings = new Map();
+    const redLetterOption = { isChecked: false, loadOptionFromSettings: async function () {
+        this.isChecked = settings.get('redLetters');
+    } };
     const context = {
-        ipcSettings: { set: async (key, value) => calls.push(['set', key, value]) },
+        ipcSettings: { set: async (key, value) => { settings.set(key, value); calls.push(['set', key, value]); } },
         ipcNsi: { refreshLocalModuleSnapshot: async () => calls.push(['snapshot']) },
         app_controller: { tab_controller: {
             setBibleTranslationId: id => calls.push(['translation', id]),
             refreshBibleTranslations: async () => calls.push(['menus'])
         } },
-        document: { querySelectorAll: () => [
+        document: { getElementById: () => redLetterOption, querySelectorAll: () => [
             { getClientRects: () => [1], click: () => calls.push(['close']) },
             { getClientRects: () => [], click: () => assert.fail('hidden dialog') }
         ] }
     };
     await preparePage({ evaluate: expression => vm.runInNewContext(expression, context) }, parseOptions(args, locales));
+    assert.equal(redLetterOption.isChecked, true);
+    await preparePage({ evaluate: expression => vm.runInNewContext(expression, context) },
+        parseOptions([...args, '--no-red-letters'], locales));
+    assert.equal(redLetterOption.isChecked, false);
     assert.ok(calls.findIndex(call => call[0] === 'snapshot') < calls.findIndex(call => call[0] === 'translation'));
-    assert.deepEqual(calls.filter(call => ['translation', 'menus', 'close'].includes(call[0])),
+    assert.deepEqual(calls.filter(call => ['translation', 'menus', 'close'].includes(call[0])).slice(0, 3),
         [['translation', 'KJV'], ['menus'], ['close']]);
 });
 
@@ -239,16 +356,23 @@ test('positions chapter-relative verses and checks tags and the tag panel', asyn
         elementId: 'tab', getBibleTranslationId: () => 'KJV',
         getBook: () => 'John', getChapter: () => 3
     };
+    const redLetterOption = { isChecked: true };
+    let redLettersApplied = false;
+    const verseList = { classList: { contains: () => redLettersApplied } };
     const context = {
         document: { getElementById: id => ({
-            tab: { querySelectorAll: () => boxes },
+            tab: { querySelectorAll: () => boxes, querySelector: () => verseList },
             'tag-panel-button': panel,
+            redLetterOption,
             showTagsOption: { setOptionChecked: async () => {} }
         })[id] },
         app_controller: {
             tab_controller: { getTab: () => tab },
             text_controller: { loadBook: async () => true },
-            optionsMenu: { showOrHideVerseTagsBasedOnOption() {} }
+            optionsMenu: {
+                showOrHideVerseTagsBasedOnOption() {},
+                renderRedLettersBasedOnOption: () => { redLettersApplied = redLetterOption.isChecked; }
+            }
         },
         ipcSettings: { set: async () => {} },
         ipcDb: {
@@ -275,4 +399,17 @@ test('positions chapter-relative verses and checks tags and the tag panel', asyn
     ]);
     assert.ok(checks.includes('assigned tags to be displayed'));
     assert.ok(checks.includes('tag panel to open'));
+    redLetterOption.isChecked = false;
+    redLettersApplied = true;
+    names[17].push('Salvation');
+    await applyScreenshotLayout(webView, parseOptions([...args, '--no-red-letters'], locales));
+    assert.equal(redLettersApplied, false);
+    redLetterOption.isChecked = true;
+    await assert.rejects(applyScreenshotLayout(webView, parseOptions([...args, '--no-red-letters'], locales)),
+        /Red letters option was not applied/);
+    redLetterOption.isChecked = false;
+    redLettersApplied = true;
+    context.app_controller.optionsMenu.renderRedLettersBasedOnOption = () => {};
+    await assert.rejects(applyScreenshotLayout(webView, parseOptions([...args, '--no-red-letters'], locales)),
+        /Red letters option was not applied/);
 });
