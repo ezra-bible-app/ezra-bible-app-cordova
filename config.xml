@@ -20,6 +20,7 @@
     <platform name="android">
         <hook src="hooks/update_build_gradle.js" type="before_build" />
         <hook src="hooks/deploy_app_sources.js" type="before_prepare" />
+        <hook src="hooks/fix_android_node_initialization.js" type="after_prepare" />
         <resource-file src="native-android/EzraWindowInsets.java" target="app/src/main/java/net/ezrabibleapp/cordova/EzraWindowInsets.java" />
         <config-file target="res/xml/config.xml" parent="/*">
             <feature name="EzraWindowInsets">
