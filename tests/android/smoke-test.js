@@ -160,7 +160,7 @@ async function connect() {
   return webView;
 }
 
-async function startApp() {
+async function startAppOnce() {
   adb(['shell', 'am', 'start', '-W', '-n', `${PACKAGE}/.MainActivity`], { timeout: 120000 });
   const webView = await connect();
 
@@ -172,6 +172,41 @@ async function startApp() {
   if (!(dbResult >= 0)) throw new Error(`Database initialization failed with result ${dbResult}`);
 
   return webView;
+}
+
+function wasKilledByFontProvider(log, marker) {
+  const markerIndex = log.lastIndexOf(marker);
+  if (markerIndex < 0) return false;
+  const attemptLog = log.slice(markerIndex + marker.length);
+  return /ActivityManager:\s+Killing \d+:net\.ezrabibleapp\.cordova\/\S+ \([^)]*\): depends on provider com\.google\.android\.gms\/\.fonts\.provider\.FontsProvider in dying proc com\.google\.android\.gms\.persistent\b/.test(attemptLog);
+}
+
+async function startAppWithFontProviderRetry(start, markAttempt, readLog) {
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const marker = markAttempt(attempt);
+    try {
+      return await start();
+    } catch (error) {
+      if (attempt === 2) throw error;
+      let log;
+      try {
+        log = readLog();
+      } catch (logError) {
+        throw new Error(`${error.message}; could not inspect Android log for provider failure: ${logError.message}`, { cause: error });
+      }
+      if (!wasKilledByFontProvider(log, marker)) throw error;
+      console.warn('Android killed the app when the Google font provider died; retrying startup once.');
+    }
+  }
+}
+
+let startupAttempt = 0;
+async function startApp() {
+  return startAppWithFontProviderRetry(startAppOnce, () => {
+    const marker = `ezra-smoke-start-${process.pid}-${++startupAttempt}`;
+    adb(['shell', 'log', '-t', 'EzraSmoke', marker]);
+    return marker;
+  }, () => adb(['logcat', '-d', '-v', 'threadtime', '-b', 'main,system,crash'], { timeout: 60000 }));
 }
 
 async function confirmPrivacyOptions(webView) {
@@ -468,4 +503,7 @@ if (require.main === module) {
   });
 }
 
-module.exports = { checkTagsAndNotes, showTagsAndNotes, dismissLauncherAnr, checkPrivacyAfterRelaunch, checkChapter, checkAnnotationsAfterRelaunch };
+module.exports = {
+  checkTagsAndNotes, showTagsAndNotes, dismissLauncherAnr, checkPrivacyAfterRelaunch,
+  checkChapter, checkAnnotationsAfterRelaunch, wasKilledByFontProvider, startAppWithFontProviderRetry
+};

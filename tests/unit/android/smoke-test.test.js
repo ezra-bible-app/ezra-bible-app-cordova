@@ -1,8 +1,55 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const vm = require('node:vm');
-const { checkTagsAndNotes, showTagsAndNotes, dismissLauncherAnr, checkPrivacyAfterRelaunch, checkChapter, checkAnnotationsAfterRelaunch } = require('../../android/smoke-test.js');
+const {
+  checkTagsAndNotes, showTagsAndNotes, dismissLauncherAnr, checkPrivacyAfterRelaunch, checkChapter,
+  checkAnnotationsAfterRelaunch, wasKilledByFontProvider, startAppWithFontProviderRetry
+} = require('../../android/smoke-test.js');
 const { chapterFixture, annotationsFixture } = require('../../scenarios.json');
+
+const providerDeath = 'I ActivityManager: Killing 5787:net.ezrabibleapp.cordova/u0a192 (adj 0): ' +
+  'depends on provider com.google.android.gms/.fonts.provider.FontsProvider in dying proc com.google.android.gms.persistent (adj -10000)';
+
+test('only identifies a font-provider kill after the current startup marker', () => {
+  assert.equal(wasKilledByFontProvider(`marker-1\n${providerDeath}`, 'marker-1'), true);
+  assert.equal(wasKilledByFontProvider(`${providerDeath}\nmarker-2`, 'marker-2'), false);
+  assert.equal(wasKilledByFontProvider(providerDeath, 'missing'), false);
+  assert.equal(wasKilledByFontProvider(`marker-1\n${providerDeath.replace('net.ezrabibleapp.cordova', 'other.app')}`, 'marker-1'), false);
+  assert.equal(wasKilledByFontProvider(`marker-1\n${providerDeath.replace('FontsProvider', 'OtherProvider')}`, 'marker-1'), false);
+});
+
+test('retries one provider-killed startup, but not unrelated failures', async () => {
+  let attempts = 0;
+  const failure = new Error('process disappeared');
+  const mark = attempt => `marker-${attempt}`;
+  const result = await startAppWithFontProviderRetry(async () => {
+    if (++attempts === 1) throw failure;
+    return 'ready';
+  }, mark, () => `marker-1\n${providerDeath}`);
+  assert.equal(result, 'ready');
+  assert.equal(attempts, 2);
+
+  attempts = 0;
+  await assert.rejects(startAppWithFontProviderRetry(async () => {
+    attempts++;
+    throw failure;
+  }, mark, () => 'marker-1\nunrelated failure'), error => error === failure);
+  assert.equal(attempts, 1);
+
+  attempts = 0;
+  await assert.rejects(startAppWithFontProviderRetry(async () => {
+    attempts++;
+    throw failure;
+  }, mark, () => `marker-1\n${providerDeath}`), error => error === failure);
+  assert.equal(attempts, 2);
+});
+
+test('reports failure to read logs without losing the startup error', async () => {
+  const error = new Error('process disappeared');
+  await assert.rejects(startAppWithFontProviderRetry(async () => { throw error; },
+    () => 'marker', () => { throw new Error('adb failed'); }),
+  result => result.cause === error && /could not inspect Android log.*adb failed/.test(result.message));
+});
 
 test('loads and verifies the chapter defined in the shared fixture', async () => {
   const calls = [];

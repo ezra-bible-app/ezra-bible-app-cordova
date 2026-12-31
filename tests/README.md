@@ -45,6 +45,10 @@ accessibility semantics. The Android smoke runner uses UI Automator only to
 identify a launcher ANR dialog, not to inspect app controls. Identical scenario
 outcomes therefore do not imply identical execution paths.
 
+On startup, the Android runner retries once if logcat confirms Android killed
+the app because the Google Play Services font provider died. Other failures
+are not retried, and the normal startup and persistence assertions still apply.
+
 Run the host-side checks with `node --test tests/unit/*/*.test.js`.
 They do not replace device or Simulator runs.
 
