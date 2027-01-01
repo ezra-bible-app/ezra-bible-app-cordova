@@ -33,6 +33,10 @@ jobs:
           node-version-file: ezra-bible-app/.nvmrc
           package-manager-cache: false
 
+      - name: Install screenshot artifact dependencies
+        id: screenshot_artifacts
+        run: npm install --prefix .github/actions/upload-screenshots --omit=dev --ignore-scripts --no-package-lock --no-audit --no-fund
+
       - name: Install Cordova and app dependencies
         run: |
           npm install -g cordova@13.0.0
@@ -218,12 +222,10 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload iOS screenshot set
-        if: ${{ always() && env.IOS_SCREENSHOT_OUTPUT != '' }}
-        uses: actions/upload-artifact@v7
+        if: ${{ always() && steps.screenshot_artifacts.outcome == 'success' && env.IOS_SCREENSHOT_OUTPUT != '' }}
+        uses: ./.github/actions/upload-screenshots
         with:
-          name: ios-screenshot-set
-          path: ${{ env.IOS_SCREENSHOT_OUTPUT }}/**/*.png
-          if-no-files-found: ignore
+          path: ${{ env.IOS_SCREENSHOT_OUTPUT }}
 
       - name: Upload iOS screenshot logs
         if: ${{ always() && env.IOS_SCREENSHOT_OUTPUT != '' }}

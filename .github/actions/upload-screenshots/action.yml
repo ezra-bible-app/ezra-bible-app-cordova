@@ -1,0 +1,9 @@
+name: Upload individual screenshots
+description: Upload each screenshot as an unarchived artifact
+inputs:
+  path:
+    description: Directory containing screenshot PNG files
+    required: true
+runs:
+  using: node24
+  main: index.js

@@ -70,8 +70,9 @@ CrossWire on first use. Logs are written into the timestamped screenshot folder.
 `scripts/screenshots.json` into `screenshots/`. Use `--output-directory`
 to choose a different output location. The iOS smoke workflow runs the set
 after a successful smoke test on pushes and pull requests to `master` and
-`development`, and on manual runs. It uploads images and screenshot logs as
-separate artifacts, using run-specific Simulators that it removes afterward.
+`development`, and on manual runs. It uploads each image as an individual,
+unarchived artifact and screenshot logs separately, using run-specific
+Simulators that it removes afterward.
 The runner needs the configured device types and compatible iOS runtimes, and
 network access to install the configured translation.
 
@@ -108,7 +109,8 @@ emulator: device names are labels, not different emulator models. For `Pixel
 Tablet`, the runner temporarily sets the display to 1600x2560 at 280 dpi,
 producing a 2560x1600 landscape capture with a tablet-sized layout. It restores
 any previous size and density overrides afterward. Other device labels use the
-running emulator's existing display metrics.
+running emulator's existing display metrics. CI uploads each screenshot as an
+individual, unarchived artifact.
 
 The Android set disables red-letter highlighting, matching the iOS set.
 Individual captures accept `--red-letters` or `--no-red-letters`; visible

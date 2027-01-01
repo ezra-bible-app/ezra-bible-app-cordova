@@ -34,6 +34,10 @@ jobs:
           node-version-file: ezra-bible-app/.nvmrc
           package-manager-cache: false
 
+      - name: Install screenshot artifact dependencies
+        id: screenshot_artifacts
+        run: npm install --prefix .github/actions/upload-screenshots --omit=dev --ignore-scripts --no-package-lock --no-audit --no-fund
+
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -115,12 +119,10 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload Android screenshot set
-        if: always()
-        uses: actions/upload-artifact@v7
+        if: ${{ always() && steps.screenshot_artifacts.outcome == 'success' }}
+        uses: ./.github/actions/upload-screenshots
         with:
-          name: android-screenshot-set
-          path: screenshots/**/*.png
-          if-no-files-found: ignore
+          path: screenshots
 
       - name: Upload logs
         if: always()
