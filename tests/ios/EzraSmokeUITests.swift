@@ -342,11 +342,12 @@ final class EzraSmokeUITests: XCTestCase {
             let bottom = nextReference.frame.minY
             let expected = annotations.tags.filter { $0.verses.contains(verse) }.map { $0.title } +
                 annotations.notes.filter { $0.verse == verse }.map { $0.text }
+            let staticTexts = webView.staticTexts.allElementsBoundByIndex
             for text in expected {
-                let candidates = webView.staticTexts.matching(identifier: text).allElementsBoundByIndex
-                guard candidates.contains(where: { candidate in
+                guard staticTexts.contains(where: { candidate in
                     let center = candidate.frame.midY
-                    return center >= top && center < bottom && candidate.isHittable
+                    let labelMatches = candidate.identifier == text || candidate.label == text
+                    return labelMatches && center >= top && center < bottom && candidate.isHittable
                 }) else {
                     XCTFail("Expected annotation \(text) was not visible on John 1:\(verse)")
                     return false
