@@ -117,7 +117,10 @@ final class EzraScreenshotUITests: XCTestCase {
             let bottom = next.map { $0.frame.minY } ?? webView.frame.maxY
             for tag in verse.tags {
                 let candidates = webView.staticTexts.matching(identifier: tag).allElementsBoundByIndex
-                guard candidates.contains(where: { $0.frame.midY >= top && $0.frame.midY < bottom }) else {
+                guard candidates.contains(where: { candidate in
+                    let center = candidate.frame.midY
+                    return center >= top && center < bottom
+                }) else {
                     XCTFail("Tag \(tag) was not visible on verse \(verse.label)")
                     return
                 }

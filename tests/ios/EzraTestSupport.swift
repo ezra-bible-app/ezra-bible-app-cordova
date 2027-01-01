@@ -46,7 +46,8 @@ extension XCTestCase {
             predicate: NSPredicate(format: "hittable == YES"), object: languageSwitch
         )
         _ = XCTWaiter.wait(for: [ready], timeout: 30)
-        for _ in 0..<12 where !languageSwitch.isHittable {
+        for _ in 0..<12 {
+            if languageSwitch.isHittable { break }
             webView.swipeUp()
         }
         guard languageSwitch.isHittable else {
@@ -84,7 +85,8 @@ extension XCTestCase {
             XCTFail("\(repository) repository switch was not found")
             return false
         }
-        for _ in 0..<4 where !repositorySwitch.isHittable {
+        for _ in 0..<4 {
+            if repositorySwitch.isHittable { break }
             webView.swipeUp()
         }
         guard repositorySwitch.isHittable else {

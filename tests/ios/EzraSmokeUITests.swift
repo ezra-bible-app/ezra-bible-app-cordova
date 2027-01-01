@@ -382,7 +382,8 @@ final class EzraSmokeUITests: XCTestCase {
             XCTFail("Error reporting checkbox was not accessible")
             return
         }
-        for _ in 0..<4 where !crashReports.isHittable {
+        for _ in 0..<4 {
+            if crashReports.isHittable { break }
             webView.swipeUp()
         }
         let initiallyChecked = XCTNSPredicateExpectation(
@@ -402,7 +403,8 @@ final class EzraSmokeUITests: XCTestCase {
         }
 
         let confirm = webView.buttons["Ok"].firstMatch
-        for _ in 0..<4 where !confirm.isHittable {
+        for _ in 0..<4 {
+            if confirm.isHittable { break }
             webView.swipeUp()
         }
         guard confirm.waitForExistence(timeout: 15), confirm.isHittable else {
@@ -454,7 +456,8 @@ final class EzraSmokeUITests: XCTestCase {
             XCTFail("John was not available in the book selection menu")
             return
         }
-        for _ in 0..<8 where !john.isHittable {
+        for _ in 0..<8 {
+            if john.isHittable { break }
             webView.swipeUp()
         }
         guard john.isHittable else {
