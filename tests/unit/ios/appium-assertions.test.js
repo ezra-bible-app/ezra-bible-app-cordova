@@ -29,9 +29,11 @@ function fixtureDriver(missingTag = '') {
             getText: async () => selector.includes('first-bible-text') ? chapterFixture.verseText :
                 annotationsFixture.notes.find(note => selector.includes(`"${note.verse}"`))?.text || ''
         }),
-        $$: async selector => annotationsFixture.tags
-            .filter(tag => tag.title !== missingTag && tag.verses.some(verse => selector.includes(`"${verse}"`)))
-            .map(tag => ({ getText: async () => tag.title }))
+        $$: async selector => selector.includes('first-bible-text') ?
+            [{ getText: async () => chapterFixture.verseText }] :
+            annotationsFixture.tags
+                .filter(tag => tag.title !== missingTag && tag.verses.some(verse => selector.includes(`"${verse}"`)))
+                .map(tag => ({ getText: async () => tag.title }))
     };
 }
 
@@ -56,11 +58,28 @@ test('Appium assertions reject a missing note', async () => {
 
 test('Appium assertions reject the wrong chapter text', async () => {
     const driver = fixtureDriver();
-    const find = driver.$;
-    driver.$ = async selector => {
-        const element = await find(selector);
-        if (selector.includes('first-bible-text')) element.getText = async () => 'Wrong text';
-        return element;
+    const findAll = driver.$$;
+    driver.$$ = async selector => selector.includes('first-bible-text') ?
+        [{ getText: async () => 'Wrong text' }] : findAll(selector);
+    await assert.rejects(checkChapterAndAnnotations(driver), /Wrong text/);
+});
+
+test('Appium chapter assertion waits for a visible matching verse', async () => {
+    const driver = fixtureDriver();
+    const findAll = driver.$$;
+    let attempts = 0;
+    driver.waitUntil = async callback => {
+        for (let attempt = 0; attempt < 3; attempt++) if (await callback()) return;
+        throw new Error('timed out');
     };
-    await assert.rejects(checkChapterAndAnnotations(driver), /Unexpected John 1:1 text/);
+    driver.$$ = async selector => {
+        if (!selector.includes('first-bible-text')) return findAll(selector);
+        attempts++;
+        return [
+            { getText: async () => '' },
+            { getText: async () => attempts === 1 ? '' : chapterFixture.verseText }
+        ];
+    };
+    await checkChapterAndAnnotations(driver);
+    assert.equal(attempts, 2);
 });

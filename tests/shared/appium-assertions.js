@@ -27,10 +27,20 @@ async function findExisting(driver, selector, timeoutMs = 60000) {
 }
 
 async function checkChapter(driver) {
-    const text = await findExisting(driver, '.verse-box[abs-verse-nr="1"] .first-bible-text', 120000);
-    const verseText = await text.getText();
-    if (!verseText.includes(chapterFixture.verseText)) {
-        throw new Error(`Unexpected John 1:1 text: ${verseText}`);
+    const selector = '.verse-box[abs-verse-nr="1"] .first-bible-text';
+    let observed = [];
+    try {
+        await driver.waitUntil(async () => {
+            observed = [];
+            for (const element of await driver.$$(selector)) {
+                const text = await element.getText();
+                observed.push(text);
+                if (text.includes(chapterFixture.verseText)) return true;
+            }
+            return false;
+        }, { timeout: 120000, timeoutMsg: 'Timed out waiting for visible John 1:1 text' });
+    } catch (error) {
+        throw new Error(`Expected visible John 1:1 text; last observed: ${JSON.stringify(observed)}`, { cause: error });
     }
 }
 
