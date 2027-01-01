@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { formatTimestamp, planRuns } = require('../../../scripts/ios/screenshot-set');
-const { parseOptions } = require('../../../scripts/ios/screenshot');
+const { parseOptions, renderCacheKey } = require('../../../scripts/ios/screenshot');
 const { planRuns: planAndroidRuns } = require('../../../scripts/android/screenshot-set');
 const { parseOptions: parseAndroidOptions } = require('../../../scripts/android/screenshot');
 const { screenshotSetForPlatform } = require('../../../scripts/shared/screenshot');
@@ -29,6 +29,16 @@ test('the tracked screenshot set is valid', () => {
     assert.ok(runs.every(run => run.output.includes('iPhone-') || run.output.includes('iPad-')));
     assert.ok(runs.every(run => run.output.includes('/2026-12-31_12-34-56/')));
     assert.equal(formatTimestamp(new Date(2026, 11, 31, 12, 34, 56)), '2026-12-31_12-34-56');
+});
+
+test('the tracked light and dark screenshots share one render per device', () => {
+    const runs = planRuns(sharedSet).map(run => parseOptions(run.args, ['en']));
+    for (const device of set.devices) {
+        const variants = runs.filter(options => options.device === device);
+        assert.equal(variants.length, 2);
+        assert.equal(renderCacheKey(variants[0]), renderCacheKey(variants[1]));
+    }
+    assert.equal(new Set(runs.map(renderCacheKey)).size, set.devices.length);
 });
 
 test('a screenshot entry can override its inferred orientation', () => {

@@ -39,6 +39,25 @@ function parseOptions(argv, availableLocales) {
     return sharedScreenshot.parseOptions(argv, availableLocales, 'ios', ROOT);
 }
 
+function renderCacheKey(options) {
+    return JSON.stringify({
+        device: options.device,
+        runtime: options.runtime || null,
+        orientation: options.orientation,
+        locale: options.locale,
+        translation: options.translation,
+        translationLanguage: options.translationLanguage,
+        repository: options.repository,
+        passage: options.passage,
+        redLetters: options.redLetters,
+        tags: options.tags,
+        assignments: options.assignments,
+        scrollTo: options.scrollTo || null,
+        selectedVerse: options.selectedVerse,
+        tagPanel: options.tagPanel
+    });
+}
+
 /** Reads the verse numbering and labels from the chapter HTML cached by the app. */
 function parseRenderedChapter(html, book, chapter) {
     const verses = [];
@@ -51,6 +70,15 @@ function parseRenderedChapter(html, book, chapter) {
         verses.push({ verse: Number(anchor[2]), absolute: Number(absolute[1]), label: label[1].trim(), anchor: fullName?.[1] || null });
     }
     return verses;
+}
+
+function cachedRender(entries, options) {
+    const cache = entries?.[renderCacheKey(options)];
+    const html = cache?.tabConfiguration?.[0]?.cachedText;
+    if (typeof html !== 'string' || !parseRenderedChapter(html, options.passage.book, options.passage.chapter).length) {
+        return null;
+    }
+    return cache;
 }
 
 function parseBookTitle(menuHtml, book) {
@@ -373,11 +401,18 @@ async function capture(context, options) {
     if (!sqlite(`SELECT id FROM BibleBooks WHERE shortTitle = ${sqlString(book)};`)) {
         throw new Error(`Unknown book "${book}"`);
     }
-    writeTab(udid, options);
     simctl('ui', udid, 'appearance', options.theme);
-    await runTest(context, 'testRenderPassage', parameters);
-
-    const cache = readJson(path.join(dataDirectory(udid), 'html-cache.json'), {});
+    const renderCacheFile = process.env.EZRA_SCREENSHOT_DERIVED_DATA &&
+        path.join(context.derivedData, 'ezra-render-cache.json');
+    const renderEntries = renderCacheFile ? readJson(renderCacheFile, {}) : {};
+    let cache = cachedRender(renderEntries, options);
+    if (cache) {
+        console.log('Reusing rendered chapter from this screenshot set');
+    } else {
+        writeTab(udid, options);
+        await runTest(context, 'testRenderPassage', parameters);
+        cache = readJson(path.join(dataDirectory(udid), 'html-cache.json'), {});
+    }
     const verses = parseRenderedChapter(cache.tabConfiguration?.[0]?.cachedText || '', book, chapter);
     if (!verses.length) throw new Error(`The app did not render ${book}.${chapter} in ${options.translation}`);
 
@@ -444,6 +479,10 @@ async function capture(context, options) {
     }
     fs.mkdirSync(path.dirname(options.output), { recursive: true });
     fs.copyFileSync(screenshot, options.output);
+    if (renderCacheFile) {
+        renderEntries[renderCacheKey(options)] = cache;
+        writeJson(renderCacheFile, renderEntries);
+    }
     console.log(`Screenshot written to ${options.output}`);
 }
 
@@ -495,5 +534,6 @@ if (require.main === module) {
 
 module.exports = {
     parseOptions, parseRenderedChapter, parseBookTitle, buildSeedSql, addSelectedVerseClasses,
-    hasSelectedVerseClass, getPngDimensions, screenshotSimulatorPrefix, screenshotLogDirectory
+    hasSelectedVerseClass, getPngDimensions, screenshotSimulatorPrefix, screenshotLogDirectory, renderCacheKey,
+    cachedRender
 };

@@ -143,7 +143,8 @@ final class EzraSmokeUITests: XCTestCase {
             return false
         }
         for _ in 0..<8 {
-            let position = (indicator.frame.midY - webView.frame.minY) / webView.frame.height
+            let webViewFrame = webView.frame
+            let position = (indicator.frame.midY - webViewFrame.minY) / webViewFrame.height
             if position >= 0.27 && position <= 0.48 { break }
             let startY: CGFloat = position < 0.27 ? 0.40 : 0.65
             let endY: CGFloat = position < 0.27 ? 0.65 : 0.40
@@ -191,8 +192,10 @@ final class EzraSmokeUITests: XCTestCase {
         }
         editor.typeText(fixtureNote.text)
         let visibleReference = (1...10).lazy.map { webView.staticTexts["1:\($0)"].firstMatch }.first { reference in
-            reference.isHittable && reference.frame.minY >= webView.frame.minY + 100 &&
-                reference.frame.maxY <= webView.frame.maxY - 40
+            guard reference.isHittable else { return false }
+            let frame = reference.frame
+            let pane = webView.frame
+            return frame.minY >= pane.minY + 100 && frame.maxY <= pane.maxY - 40
         }
         guard let visibleReference = visibleReference else {
             XCTFail("No verse reference was accessible to dismiss the keyboard")

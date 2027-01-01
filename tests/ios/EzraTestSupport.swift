@@ -7,8 +7,9 @@ extension XCTestCase {
         _ element: XCUIElement, in webView: XCUIElement, band: ClosedRange<CGFloat>,
         drag: ClosedRange<CGFloat> = 0.40...0.65, attempts: Int = 8
     ) {
+        let webViewFrame = webView.frame
         for _ in 0..<attempts {
-            let position = (element.frame.midY - webView.frame.minY) / webView.frame.height
+            let position = (element.frame.midY - webViewFrame.minY) / webViewFrame.height
             if band.contains(position) { break }
             let startY = position < band.lowerBound ? drag.lowerBound : drag.upperBound
             let endY = position < band.lowerBound ? drag.upperBound : drag.lowerBound

@@ -2,7 +2,8 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const {
     parseOptions, parseRenderedChapter, parseBookTitle, buildSeedSql, addSelectedVerseClasses,
-    hasSelectedVerseClass, getPngDimensions, screenshotSimulatorPrefix, screenshotLogDirectory
+    hasSelectedVerseClass, getPngDimensions, screenshotSimulatorPrefix, screenshotLogDirectory, renderCacheKey,
+    cachedRender
 } = require('../../../scripts/ios/screenshot');
 
 const locales = ['en', 'de'];
@@ -13,6 +14,31 @@ test('keeps logs for each screenshot separate', () => {
     assert.equal(screenshotLogDirectory('/tmp/screens/phone-light.png'), '/tmp/screens/phone-light-logs');
     assert.notEqual(screenshotLogDirectory('/tmp/screens/phone-light.png'),
         screenshotLogDirectory('/tmp/screens/phone-dark.png'));
+});
+
+test('shares rendered chapters only across compatible screenshot variants', () => {
+    const options = parseOptions(args, locales);
+    assert.equal(renderCacheKey(options), renderCacheKey({ ...options, theme: 'dark', output: '/tmp/other.png' }));
+    for (const change of [
+        { device: 'iPad Pro 13-inch (M5)' }, { runtime: '26.2' }, { orientation: 'landscape' },
+        { locale: 'de' }, { translation: 'NASB' }, { translationLanguage: 'German' },
+        { repository: 'other' }, { passage: { book: 'John', chapter: 4 } }, { redLetters: false },
+        { tags: ['Other'] }, { assignments: [] }, { scrollTo: 17 }, { selectedVerse: 16 }, { tagPanel: true }
+    ]) {
+        assert.notEqual(renderCacheKey(options), renderCacheKey({ ...options, ...change }));
+    }
+});
+
+test('rejects missing or invalid rendered chapter cache entries', () => {
+    const options = parseOptions(args, locales);
+    const html = '<div abs-verse-nr="91"><a name="verse-list-tabs-1-1 John 3:16"></a>' +
+        '<div class="verse-reference-content">3:16</div></div>';
+    const cache = { tabConfiguration: [{ cachedText: html }] };
+    const entries = { [renderCacheKey(options)]: cache };
+    assert.equal(cachedRender(entries, { ...options, theme: 'dark' }), cache);
+    assert.equal(cachedRender(entries, { ...options, locale: 'de' }), null);
+    assert.equal(cachedRender({ [renderCacheKey(options)]: { tabConfiguration: [{ cachedText: '' }] } }, options), null);
+    assert.equal(cachedRender({}, options), null);
 });
 
 test('isolates CI Simulator names without changing local names', () => {

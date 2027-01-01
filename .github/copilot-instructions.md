@@ -131,6 +131,8 @@ on macOS.
   Simulator and copies `.sword`, as XCTest loses the module assistant there.
   `screenshot:ios-set` shares one XCTest build across devices and writes separate
   logs and result bundles per image; CI uploads the logs, but not the bundles.
+  Compatible light/dark variants share the rendered chapter within the set;
+  capture assertions and selection checks still run for every image.
   Recent screenshot set timings on iPhone 17/iOS 26.5: build about 55 s,
   `testRenderPassage` about 26 s, and `testCapture` typically 1–2 min.
   `testCapture` skips re-scrolling references already in the visible verse band,

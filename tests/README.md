@@ -69,7 +69,10 @@ CrossWire on first use. Logs are written into the timestamped screenshot folder.
 `npm run screenshot:ios-set` generates every combination listed in
 `scripts/screenshots.json` into `screenshots/`. Use `--output-directory`
 to choose a different output location. A set builds the XCTest target once and
-reuses that build across its Simulators. Each image has a corresponding `-logs`
+reuses that build across its Simulators. Within a set, compatible screenshots
+reuse a rendered chapter across themes; changes to the device, passage, locale,
+translation, orientation, annotations or selection trigger a fresh render.
+Each image has a corresponding `-logs`
 directory containing its XCTest logs and result bundles; CI uploads the logs,
 but not the result bundles. The iOS smoke workflow runs the set
 after a successful smoke test on pushes and pull requests to `master` and
