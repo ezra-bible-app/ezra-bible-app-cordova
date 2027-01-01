@@ -5,7 +5,8 @@ annotation fixtures, and each platform's current implementation status. The
 Android and iOS runners use both fixtures. Android installs KJV and creates the
 annotations through backend IPC. iOS preseeds the KJV files, database annotations
 and chapter HTML cache; its visible text check does not prove that the app loaded
-the module itself. Both platforms check visible annotations after a relaunch.
+the module itself. Android also offers an opt-in preseeded mode with the same
+limitations. Both platforms check visible annotations after a relaunch.
 A `required`
 scenario must emit `EZRA_SMOKE_PASS <id>` after its assertions pass. A
 `pending` scenario is not yet implemented and must not emit a pass marker.
@@ -56,6 +57,14 @@ Run the backend setup and Appium pass in sequence, appending their output to the
 same log before running the contract verifier. Set `ANDROID_SERIAL` when multiple
 emulators are running. The Appium pass retains the fixture data and requires
 network access if it needs to download a compatible Chromedriver.
+
+The Android workflow's manual `preseeded` mode runs `smoke:android:preseed`
+followed by `smoke:android:appium -- --seeded`. It refuses to modify an emulator
+where the app is already installed. Unlike the default integration mode, this
+mode does not test the Android module installer or annotation writes and uses a
+seeded HTML cache. Its first-run privacy checks still use the UI and verify the
+stored settings. The `kjv-present` marker denotes seeded files being present,
+not an installation performed by the app.
 
 Run the host-side checks with `node --test tests/unit/*/*.test.js`.
 They do not replace device or Simulator runs.

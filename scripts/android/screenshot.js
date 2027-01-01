@@ -6,7 +6,7 @@ const {
     parseOptions: parseSharedOptions, parseReference, parseRenderedChapter,
     parseBookTitle, getPngDimensions, readJson
 } = require('../shared/screenshot');
-const { dismissLauncherAnr } = require('../../tests/android/smoke-test');
+const { dismissLauncherAnr } = require('./launcher-anr');
 
 const ROOT = path.resolve(__dirname, '../..');
 const PACKAGE = 'net.ezrabibleapp.cordova';

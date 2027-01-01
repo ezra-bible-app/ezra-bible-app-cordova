@@ -10,6 +10,7 @@
     "screenshot:android-set": "node scripts/android/screenshot-set.js",
     "screenshot:ios": "node scripts/ios/screenshot.js",
     "screenshot:ios-set": "node scripts/ios/screenshot-set.js",
+    "smoke:android:preseed": "node scripts/android/prepare-smoke.js",
     "smoke:android:appium": "node tests/android/appium-smoke.js",
     "smoke:ios:appium": "node tests/ios/appium-smoke.js"
   },

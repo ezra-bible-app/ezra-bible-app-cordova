@@ -139,7 +139,7 @@ async function run(argv) {
         console.log('EZRA_SMOKE_PASS privacy-relaunch');
 
         verifyKjvFiles(data);
-        console.log('EZRA_SMOKE_PASS kjv-installed');
+        console.log('EZRA_SMOKE_PASS kjv-present');
         await checkChapter(driver);
         console.log('EZRA_SMOKE_PASS john-1');
 

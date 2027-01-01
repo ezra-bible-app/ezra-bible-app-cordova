@@ -4,7 +4,7 @@ const path = require('node:path');
 const { createRequire } = require('node:module');
 const { parseArgs } = require('node:util');
 const { switchToWebview } = require('../shared/appium-context');
-const { checkChapter, checkAnnotations } = require('../shared/appium-assertions');
+const { findExisting, checkChapter, checkAnnotations } = require('../shared/appium-assertions');
 
 const ROOT = path.resolve(__dirname, '../..');
 const PACKAGE = 'net.ezrabibleapp.cordova';
@@ -24,6 +24,20 @@ function findEmulator(devices, requested) {
 function checkForCrashes(serial, execute = execFileSync) {
     const crashes = execute('adb', ['-s', serial, 'logcat', '-b', 'crash', '-d'], { encoding: 'utf8' });
     if (crashes.includes(PACKAGE)) throw new Error(`The app crashed:\n${crashes}`);
+}
+
+function saveSeededDiagnostics(serial, output) {
+    for (const [file, args] of [
+        ['logcat.txt', ['logcat', '-d', '-v', 'threadtime', '-b', 'main,system,crash']],
+        ['screenshot.png', ['exec-out', 'screencap', '-p']]
+    ]) {
+        try {
+            const data = execFileSync('adb', ['-s', serial, ...args], { timeout: 60000, maxBuffer: 256 * 1024 * 1024 });
+            fs.writeFileSync(path.join(output, file), data);
+        } catch (error) {
+            console.error(`Could not save ${file}: ${error.message}`);
+        }
+    }
 }
 
 async function waitForServer(port, server, timeoutMs = 120000) {
@@ -54,9 +68,35 @@ async function verifyVisibleAndRelaunch(driver, checks = { checkChapter, checkAn
     emit('EZRA_SMOKE_PASS annotations-relaunch');
 }
 
+async function verifySeededPrivacy(driver, readSettings, emit = console.log) {
+    await switchToWebview(driver);
+    await findExisting(driver, '.privacy-options-dialog', 300000);
+    emit('EZRA_SMOKE_PASS startup');
+    const option = await findExisting(driver, '#sendCrashReportsPrivacyOption input[type="checkbox"]', 30000);
+    if (await option.isSelected()) throw new Error('Crash reporting is enabled in the privacy dialog');
+    const confirm = await findExisting(driver, '.privacy-options-dialog .ui-dialog-buttonpane button', 30000);
+    await confirm.click();
+    await driver.waitUntil(async () => {
+        const settings = await readSettings();
+        return settings.firstStartDone === true && settings.sendCrashReports === false;
+    }, { timeout: 30000, timeoutMsg: 'Privacy settings were not persisted' });
+    emit('EZRA_SMOKE_PASS privacy-confirmed');
+    await driver.switchContext('NATIVE_APP');
+    await driver.executeScript('mobile: terminateApp', [{ appId: PACKAGE }]);
+    await driver.executeScript('mobile: activateApp', [{ appId: PACKAGE }]);
+    await switchToWebview(driver);
+    await findExisting(driver, '.verse-box[abs-verse-nr="1"]', 120000);
+    const privacy = await driver.$('.privacy-options-dialog');
+    const settings = await readSettings();
+    if (await privacy.isExisting() || settings.firstStartDone !== true || settings.sendCrashReports !== false) {
+        throw new Error('Privacy settings did not persist after relaunch');
+    }
+    emit('EZRA_SMOKE_PASS privacy-relaunch');
+}
+
 async function main(argv) {
     const { values } = parseArgs({ args: argv, options: {
-        port: { type: 'string', default: '4723' }
+        port: { type: 'string', default: '4723' }, seeded: { type: 'boolean', default: false }
     } });
     const port = Number(values.port);
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid Appium port');
@@ -91,10 +131,23 @@ async function main(argv) {
                 'appium:showChromedriverLog': true
             }
         });
+        if (values.seeded) {
+            const adb = args => execFileSync('adb', ['-s', serial, ...args], { encoding: 'utf8' });
+            const readSettings = async () => {
+                try { return JSON.parse(adb(['exec-out', 'run-as', PACKAGE, 'cat', 'files/ezra/config.json'])); }
+                catch (_) { return {}; }
+            };
+            await verifySeededPrivacy(driver, readSettings);
+            for (const file of ['mods.d/kjv.conf', 'modules/texts/ztext/kjv/nt.bzz']) {
+                adb(['shell', 'run-as', PACKAGE, 'test', '-s', `files/ezra/.sword/${file}`]);
+            }
+            console.log('EZRA_SMOKE_PASS kjv-present');
+        }
         await verifyVisibleAndRelaunch(driver);
         checkForCrashes(serial);
         console.log('Android Appium chapter and annotations passed before and after relaunch.');
     } finally {
+        if (values.seeded) saveSeededDiagnostics(serial, output);
         if (driver) await driver.deleteSession().catch(() => {});
         server.kill('SIGTERM');
     }
@@ -107,4 +160,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { findEmulator, checkForCrashes, verifyVisibleAndRelaunch };
+module.exports = { findEmulator, checkForCrashes, verifyVisibleAndRelaunch, verifySeededPrivacy };

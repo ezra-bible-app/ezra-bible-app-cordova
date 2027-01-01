@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: [master, development]
   workflow_dispatch:
+    inputs:
+      smoke_mode:
+        description: Android smoke mode
+        type: choice
+        options: [integration, preseeded]
+        default: integration
 
 permissions:
   contents: read
@@ -23,6 +29,7 @@ jobs:
       ELECTRON_SKIP_BINARY_DOWNLOAD: 1
       # The emulator needs x86_64 binaries, which are not part of normal builds
       EZRA_ANDROID_X86_64: 1
+      EZRA_ANDROID_SMOKE_MODE: ${{ inputs.smoke_mode || 'integration' }}
 
     steps:
       - uses: actions/checkout@v5
@@ -109,8 +116,7 @@ jobs:
           # Each line of "script" runs in a separate shell
           script: |
             mkdir -p smoke-test-output
-            bash -o pipefail -c 'node tests/android/smoke-test.js 2>&1 | tee smoke-test-output/android-smoke.log'
-            bash -o pipefail -c 'npm run smoke:android:appium 2>&1 | tee -a smoke-test-output/android-smoke.log'
+            bash -o pipefail -c 'if [[ "$EZRA_ANDROID_SMOKE_MODE" == preseeded ]]; then npm run smoke:android:preseed && npm run smoke:android:appium -- --seeded; else node tests/android/smoke-test.js && npm run smoke:android:appium; fi 2>&1 | tee smoke-test-output/android-smoke.log'
             node tests/smoke-contract.js android smoke-test-output/android-smoke.log
 
       # Not zipped, so that it can be viewed directly. The artifact is named after

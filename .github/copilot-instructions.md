@@ -259,6 +259,9 @@ on macOS.
   verifies the combined scenario markers. The Appium pass requires a disposable emulator,
   an isolated `EZRA_APPIUM_HOME` and a compatible Chromedriver; it does not
   replace the existing module-installation or database persistence checks.
+- Manual Android smoke runs also offer an opt-in preseeded mode. Its fixture
+  requires a fresh emulator with no installed Ezra app; it does not test module
+  installation or annotation writes and uses cached chapter HTML.
 
 ### Device and tooling
 

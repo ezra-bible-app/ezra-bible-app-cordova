@@ -464,7 +464,7 @@ final class EzraSmokeUITests: XCTestCase {
             XCTFail("Preinstalled KJV did not appear in the reading UI")
             return
         }
-        print("EZRA_SMOKE_PASS kjv-installed")
+        print("EZRA_SMOKE_PASS kjv-present")
 
         let bookSelector = webView.staticTexts["\u{f518}"].firstMatch
         guard bookSelector.waitForExistence(timeout: 60), bookSelector.isHittable else {

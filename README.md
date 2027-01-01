@@ -237,39 +237,46 @@ data. If several emulators are running, select one with `ANDROID_SERIAL`. Output
 is written to `smoke-test-output/`. The backend setup uses Chrome DevTools
 Protocol and IPC; Appium UiAutomator2 checks the WebView before and after
 relaunch. Set `EZRA_APPIUM_HOME` as described in [tests/README.md](tests/README.md).
-For a manual
-accessibility dump on a disposable emulator, see
-[`tests/README.md`](tests/README.md).
+
+For a faster preseeded smoke test, start with a fresh disposable emulator and run:
+
+```sh
+set -o pipefail
+mkdir -p smoke-test-output
+npm run smoke:android:preseed
+npm run smoke:android:appium -- --seeded 2>&1 | tee smoke-test-output/android-smoke.log
+node tests/smoke-contract.js android smoke-test-output/android-smoke.log
+```
+
+This mode seeds the module, annotations and cached chapter; it does not exercise
+module installation or annotation creation. The manually dispatched Android
+workflow also offers `preseeded`; its default remains `integration`.
 
 ### iOS smoke test
 
 The [iOS smoke test workflow](.github/workflows/ios-smoke-test.yml) runs on
 pull requests and pushes to `master` and `development`, and can be started
 manually. It uses macOS, prepares and builds the Cordova iOS app, creates a
-disposable iPhone Simulator, and runs the generated `EzraSmokeUITests` Xcode
-scheme. The UI test covers launch, first-run privacy settings, privacy-setting
-persistence across relaunch, and navigation to module language selection.
+disposable iPhone Simulator, seeds the fixture and runs Appium with XCUITest.
+It checks privacy settings, seeded module files, cached chapter text and visible
+annotations before and after relaunch. It does not test module installation or
+annotation creation.
 
-After preparing and building, locally run the same UI test with the generated
-Xcode workspace or project:
+After preparing and building, choose a disposable Simulator and run:
 
 ```sh
 ./build.sh -c -p ios
 ./build.sh -p ios
 xcrun simctl list devices available
+set -o pipefail
+mkdir -p smoke-test-output
+node scripts/ios/prepare-smoke.js --udid "$IOS_UDID" --app "$IOS_APP"
+npm run smoke:ios:appium -- --udid "$IOS_UDID" --app "$IOS_APP" 2>&1 | tee smoke-test-output/ios-smoke.log
+node tests/smoke-contract.js ios smoke-test-output/ios-smoke.log
 ```
 
-Then choose `EzraSmokeUITests` in Xcode and run it on a disposable Simulator,
-or use `xcodebuild test` with the explicit Simulator UDID and
-`-parallel-testing-enabled NO`. The test source is
-`tests/ios/EzraSmokeUITests.swift`; preparation generates the PBX target and
-shared scheme and must not be replaced by editing files under `platforms/ios`.
-
-The Xcode result bundle and accessibility hierarchy are uploaded with the
-workflow results. XCTest queries controls through the WebView's accessibility
-mapping. iOS currently exercises launch, privacy persistence and
-module-language navigation through XCTest; chapter and annotation scenarios
-remain pending in the shared contract.
+Set `IOS_UDID` to the booted Simulator and `IOS_APP` to the built app bundle.
+The screenshot workflow remains separate and uses the generated XCTest scheme.
 
 Run the platform-independent host checks for the test contract and hook fixtures
 with:
