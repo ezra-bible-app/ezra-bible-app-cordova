@@ -390,7 +390,7 @@ final class EzraSmokeUITests: XCTestCase {
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
 
-        let webView = app.webViews.firstMatch
+        var webView = app.webViews.firstMatch
         guard app.state == .runningForeground, webView.waitForExistence(timeout: 45) else {
             XCTFail("Cordova WKWebView did not appear in the foreground")
             return
@@ -449,17 +449,17 @@ final class EzraSmokeUITests: XCTestCase {
 
         app.terminate()
         app.launch()
-        let relaunchWebView = app.webViews.firstMatch
-        guard app.state == .runningForeground, relaunchWebView.waitForExistence(timeout: 45) else {
+        let privacyRelaunchWebView = app.webViews.firstMatch
+        guard app.state == .runningForeground, privacyRelaunchWebView.waitForExistence(timeout: 45) else {
             XCTFail("App did not return to the foreground after privacy confirmation")
             return
         }
-        var webView = relaunchWebView
+        webView = privacyRelaunchWebView
         guard !privacyTitle.exists else {
             XCTFail("Privacy options reappeared after confirmation")
             return
         }
-        let currentTranslation = relaunchWebView.otherElements["KJV"].firstMatch
+        let currentTranslation = privacyRelaunchWebView.otherElements["KJV"].firstMatch
         guard currentTranslation.waitForExistence(timeout: 60) else {
             XCTFail("Preinstalled KJV did not appear in the reading UI")
             return
@@ -572,15 +572,15 @@ final class EzraSmokeUITests: XCTestCase {
             XCTFail("App did not return to the foreground after relaunch")
             return
         }
-        let relaunchWebView = app.webViews.firstMatch
-        guard relaunchWebView.waitForExistence(timeout: 45) else {
+        let finalRelaunchWebView = app.webViews.firstMatch
+        guard finalRelaunchWebView.waitForExistence(timeout: 45) else {
             XCTFail("Cordova WKWebView did not appear after annotation relaunch")
             return
         }
 
-        webView = relaunchWebView
-        guard verifyFixtureAnnotations(fixture.annotationsFixture, in: relaunchWebView),
-            verifyReloadedNoteDate(fixtureNotes[0], in: relaunchWebView) else {
+        webView = finalRelaunchWebView
+        guard verifyFixtureAnnotations(fixture.annotationsFixture, in: finalRelaunchWebView),
+            verifyReloadedNoteDate(fixtureNotes[0], in: finalRelaunchWebView) else {
             return
         }
         print("EZRA_SMOKE_PASS annotations-relaunch")

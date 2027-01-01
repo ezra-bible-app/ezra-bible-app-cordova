@@ -195,6 +195,8 @@ test('tracked iOS UI tests avoid full static-text enumeration and fixed sleeps',
             `${name} must not enumerate the whole WebView static-text tree`);
         assert.equal(/Thread\.sleep\s*\(/.test(source), false,
             `${name} must wait on UI state instead of fixed sleeps`);
+        assert.equal(/\blet\s+relaunchWebView\b/.test(source), false,
+            `${name} should not redeclare relaunch WebView variables`);
     }
 });
 
