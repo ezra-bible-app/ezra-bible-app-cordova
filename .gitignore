@@ -1,4 +1,5 @@
 # Ignore settings folders
+.DS_Store
 .vscode/*
 !.vscode/settings.json
 .idea
