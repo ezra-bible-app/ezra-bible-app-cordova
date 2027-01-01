@@ -81,8 +81,18 @@ jobs:
 
       - name: Install Cordova and app dependencies
         run: |
+          set -o pipefail
           npm install -g cordova@13.0.0
-          npm --prefix ezra-bible-app install
+          install_log=$(mktemp "${RUNNER_TEMP}/ezra-npm-install.XXXXXX")
+          trap 'rm -f "$install_log"' EXIT
+          if npm --prefix ezra-bible-app install 2>&1 | tee "$install_log"; then
+            :
+          elif grep -Fq '404 Not Found - GET https://registry.npmjs.org/netmask/-/netmask-2.1.4.tgz' "$install_log"; then
+            echo 'Retrying after the netmask 2.1.4 registry 404.'
+            npm --prefix ezra-bible-app install
+          else
+            exit 1
+          fi
 
       - name: Build debug APK
         run: ./build.sh -p android

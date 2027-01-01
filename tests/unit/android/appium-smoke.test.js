@@ -111,3 +111,46 @@ test('Android CI supports integration and preseeded modes before verifying the c
     assert.match(workflow, /inputs\.smoke_mode \|\| 'preseeded'/);
     assert.match(workflow, /appium-uiautomator2-driver@5\.0\.7/);
 });
+
+test('Android CI retries only the observed netmask tarball 404', context => {
+    const os = require('node:os');
+    const { spawnSync } = require('node:child_process');
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ezra-npm-retry-test-'));
+    context.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    const bin = path.join(directory, 'bin');
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'npm'), `#!/bin/sh
+if [ "$1" = "install" ]; then exit 0; fi
+echo install >> "$TEST_CALLS"
+count=$(wc -l < "$TEST_CALLS")
+if [ "$count" -eq 1 ]; then
+  echo "$TEST_FAILURE" >&2
+  exit 1
+fi
+exit "$TEST_RETRY_EXIT"
+`, { mode: 0o755 });
+    const root = path.resolve(__dirname, '../../..');
+    const workflow = fs.readFileSync(path.join(root, '.github/workflows/android-smoke-test.yml'), 'utf8');
+    const match = workflow.match(/      - name: Install Cordova and app dependencies\n        run: \|\n((?:          .*\n|\n)+)/);
+    assert.ok(match, 'Dependency installation step not found');
+    const script = match[1].replace(/^          /gm, '');
+    const calls = path.join(directory, 'calls');
+    const run = (failure, retryExit = '0') => {
+        fs.writeFileSync(calls, '');
+        const result = spawnSync('bash', ['-e', '-c', script], { encoding: 'utf8', env: {
+            ...process.env, PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: directory,
+            TEST_CALLS: calls, TEST_FAILURE: failure, TEST_RETRY_EXIT: retryExit
+        } });
+        return { result, calls: fs.readFileSync(calls, 'utf8').trim().split('\n').filter(Boolean).length };
+    };
+    const missingTarball = 'npm error 404 Not Found - GET https://registry.npmjs.org/netmask/-/netmask-2.1.4.tgz - Not found';
+    const recovered = run(missingTarball);
+    assert.equal(recovered.result.status, 0, recovered.result.stderr);
+    assert.equal(recovered.calls, 2);
+    const unrelated = run('npm error E404 another package');
+    assert.notEqual(unrelated.result.status, 0);
+    assert.equal(unrelated.calls, 1);
+    const retryFailed = run(missingTarball, '1');
+    assert.notEqual(retryFailed.result.status, 0);
+    assert.equal(retryFailed.calls, 2);
+});
