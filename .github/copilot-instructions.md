@@ -254,6 +254,12 @@ on macOS.
 
 ## Android device testing
 
+- Android CI runs the existing CDP/backend smoke contract first, followed by a
+  separate Appium UiAutomator2 WebView check of the same chapter and annotations
+  before and after relaunch. The Appium pass requires a disposable emulator,
+  an isolated `EZRA_APPIUM_HOME` and a compatible Chromedriver; it does not
+  replace the existing module-installation or database persistence checks.
+
 ### Device and tooling
 
 - An authorized physical Android phone may be available via `adb`; check

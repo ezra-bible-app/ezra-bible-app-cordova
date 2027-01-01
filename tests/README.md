@@ -2,9 +2,10 @@
 
 `scenarios.json` defines shared scenario IDs, expected outcomes, the chapter and
 annotation fixtures, and each platform's current implementation status. The
-Android and iOS runners use both fixtures. The iOS test creates each fixture tag,
-assigns its verses, saves both notes, and verifies visible annotations before
-and after a direct relaunch.
+Android and iOS runners use both fixtures. Android installs KJV and creates the
+annotations through backend IPC. iOS preseeds the KJV files, database annotations
+and chapter HTML cache; its visible text check does not prove that the app loaded
+the module itself. Both platforms check visible annotations after a relaunch.
 A `required`
 scenario must emit `EZRA_SMOKE_PASS <id>` after its assertions pass. A
 `pending` scenario is not yet implemented and must not emit a pass marker.
@@ -22,13 +23,12 @@ node tests/smoke-contract.js ios smoke-test-output/ios-smoke.log --strict-parity
 Use a disposable emulator or Simulator: these tests change privacy settings and
 app data. The platform runners inspect the app differently:
 
-- Android connects to the debuggable WebView with Chrome DevTools Protocol. The
-	smoke test evaluates app state and DOM selectors, and uses backend IPC for
-	tag and note persistence checks. It does not currently query or save the
-	Android native accessibility hierarchy.
-- iOS uses XCTest element queries against the WebView's accessibility mapping.
-	The workflow retains a screenshot and accessibility hierarchy in the Xcode
-	result bundle.
+- Android's existing smoke test uses Chrome DevTools Protocol and backend IPC.
+  A separate Appium UiAutomator2 pass checks the resulting chapter, tags and
+  notes before and after relaunch. It uses a disposable emulator and downloads a
+  compatible Chromedriver when needed.
+- iOS uses Appium XCUITest WebView element queries and checks persisted privacy
+  settings and seeded KJV module files. The screenshot workflow remains XCTest.
 
 For a manual Android accessibility inspection, use UI Automator on the
 disposable emulator running the app, for example:
@@ -48,6 +48,13 @@ outcomes therefore do not imply identical execution paths.
 On startup, the Android runner retries once if logcat confirms Android killed
 the app because the Google Play Services font provider died. Other failures
 are not retried, and the normal startup and persistence assertions still apply.
+
+For the additional Android Appium pass, first run the existing Android smoke test
+on a disposable emulator. Set `EZRA_APPIUM_HOME` to an isolated npm package
+containing Appium 3.1.2, UiAutomator2 5.0.7 and WebdriverIO 9.24.0, then run
+`npm run smoke:android:appium`. Set `ANDROID_SERIAL` when multiple emulators are
+running. This pass retains the existing app data and requires network access if
+it needs to download a compatible Chromedriver.
 
 Run the host-side checks with `node --test tests/unit/*/*.test.js`.
 They do not replace device or Simulator runs.
@@ -114,10 +121,11 @@ remain as strong as before:
   preserving the same geometry and hittability checks.
 - Module, privacy, navigation and book-selection loops stop early once their
   controls become hittable instead of continuing through the full swipe budget.
-- iOS smoke CI preseeds the KJV `.sword` module, SQLite tags/notes and display
-  options before XCTest starts. It still exercises the first-run privacy prompt,
-  chapter navigation, visible annotations and relaunch persistence. Backend Jest
-  tests remain responsible for persistence details and database-level assertions.
+- iOS smoke CI preseeds the KJV `.sword` module, SQLite tags/notes, chapter HTML
+  cache and display options before Appium starts. It checks the first-run privacy
+  prompt and persisted settings, module files, cached chapter, visible annotations
+  and relaunch persistence. Backend Jest tests remain responsible for persistence
+  details and database-level assertions.
 
 `--skip-build` is available for a single screenshot invocation and reuses the
 app/XCTest products from the configured DerivedData directory; use it only after

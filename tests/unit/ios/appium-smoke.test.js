@@ -2,7 +2,24 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
-const { switchToWebview, findExisting, waitForVerse } = require('../../ios/appium-smoke');
+const os = require('node:os');
+const { switchToWebview, findExisting, waitForVerse, waitForPrivacySettings, verifyKjvFiles } = require('../../ios/appium-smoke');
+
+test('iOS smoke checks persisted privacy settings and module data', async context => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ezra-ios-smoke-unit-'));
+    context.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    fs.writeFileSync(path.join(directory, 'config.json'), JSON.stringify({ firstStartDone: true, sendCrashReports: false }));
+    await waitForPrivacySettings(directory, 1000);
+    fs.writeFileSync(path.join(directory, 'config.json'), JSON.stringify({ firstStartDone: true, sendCrashReports: true }));
+    await assert.rejects(waitForPrivacySettings(directory, 1), /not persisted/);
+    assert.throws(() => verifyKjvFiles(directory), /Missing or empty/);
+    for (const relativePath of ['mods.d/kjv.conf', 'modules/texts/ztext/kjv/nt.bzz']) {
+        const file = path.join(directory, '.sword', relativePath);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, 'fixture');
+    }
+    verifyKjvFiles(directory);
+});
 
 test('Appium smoke runner selects a WebView context', async () => {
     let context;

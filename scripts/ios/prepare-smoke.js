@@ -160,7 +160,7 @@ function main(argv) {
     writeJson(configFile, {
         ...readJson(configFile, {}),
         firstStartDone: false,
-        sendCrashReports: true,
+        sendCrashReports: false,
         checkNewReleases: false,
         useSystemTheme: false,
         appLocale: 'en',
