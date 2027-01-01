@@ -217,11 +217,11 @@ that can be discarded, not the user's primary device.
 
 The [Android smoke test workflow](.github/workflows/android-smoke-test.yml) runs
 on pull requests and pushes to `master` and `development`, and can be started
-manually. It builds a debug APK and runs it on an x86_64 emulator (API 34). The
-app must start, download KJV from CrossWire, display John 1, save verse tags and
-notes, and verify them after reloading.
+manually. It builds a debug APK and runs it on an x86_64 emulator (API 34). By
+default it checks privacy, a preseeded KJV chapter and annotations after relaunch.
+The optional integration mode installs KJV and writes tags and notes in the app.
 
-To run locally with Node.js 22 or newer:
+To run the integration mode locally with Node.js 22 or newer:
 
 ```sh
 EZRA_ANDROID_X86_64=1 ./build.sh -p android
@@ -249,8 +249,8 @@ node tests/smoke-contract.js android smoke-test-output/android-smoke.log
 ```
 
 This mode seeds the module, annotations and cached chapter; it does not exercise
-module installation or annotation creation. The manually dispatched Android
-workflow also offers `preseeded`; its default remains `integration`.
+module installation or annotation creation. It is the default Android CI mode;
+the manually dispatched workflow also offers `integration`.
 
 ### iOS smoke test
 

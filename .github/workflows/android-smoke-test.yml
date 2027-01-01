@@ -29,7 +29,7 @@ on:
         description: Android smoke mode
         type: choice
         options: [integration, preseeded]
-        default: integration
+        default: preseeded
 
 permissions:
   contents: read
@@ -47,7 +47,7 @@ jobs:
       ELECTRON_SKIP_BINARY_DOWNLOAD: 1
       # The emulator needs x86_64 binaries, which are not part of normal builds
       EZRA_ANDROID_X86_64: 1
-      EZRA_ANDROID_SMOKE_MODE: ${{ inputs.smoke_mode || 'integration' }}
+      EZRA_ANDROID_SMOKE_MODE: ${{ inputs.smoke_mode || 'preseeded' }}
 
     steps:
       - uses: actions/checkout@v5

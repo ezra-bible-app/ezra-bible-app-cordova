@@ -107,6 +107,7 @@ test('Android CI supports integration and preseeded modes before verifying the c
     assert.ok(existing >= 0 && existing < appium && appium < contract);
     assert.match(workflow, /smoke:android:preseed/);
     assert.match(workflow, /smoke:android:appium -- --seeded/);
-    assert.match(workflow, /default: integration/);
+    assert.match(workflow, /default: preseeded/);
+    assert.match(workflow, /inputs\.smoke_mode \|\| 'preseeded'/);
     assert.match(workflow, /appium-uiautomator2-driver@5\.0\.7/);
 });

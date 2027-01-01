@@ -251,14 +251,11 @@ on macOS.
 
 ## Android device testing
 
-- Android CI runs CDP/backend smoke setup first, followed by Appium UiAutomator2
-  WebView checks of the chapter and annotations before and after relaunch, then
-  verifies the combined scenario markers. The Appium pass requires a disposable emulator,
-  an isolated `EZRA_APPIUM_HOME` and a compatible Chromedriver; it does not
-  replace the existing module-installation or database persistence checks.
-- Manual Android smoke runs also offer an opt-in preseeded mode. Its fixture
+- Android CI defaults to a preseeded Appium UiAutomator2 smoke test. Its fixture
   requires a fresh emulator with no installed Ezra app; it does not test module
-  installation or annotation writes and uses cached chapter HTML.
+  installation or annotation writes and uses cached chapter HTML. Manual runs
+  can select integration mode for CDP/backend setup and persistence checks.
+  Appium requires an isolated `EZRA_APPIUM_HOME` and compatible Chromedriver.
 
 ### Device and tooling
 
