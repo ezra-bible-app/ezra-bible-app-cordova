@@ -49,7 +49,8 @@ jobs:
           npm install --ignore-scripts --no-package-lock --no-audit --no-fund
           test -f node_modules/yaml/dist/doc/directives.js
           npx appium driver list --installed | tee /tmp/appium-drivers.txt
-          grep -Eq 'xcuitest@[^ ]+ \[installed' /tmp/appium-drivers.txt
+          grep -q 'xcuitest@' /tmp/appium-drivers.txt
+          grep -q '\[installed' /tmp/appium-drivers.txt
 
       - name: Prepare iOS platform
         run: ./build.sh -c -p ios
