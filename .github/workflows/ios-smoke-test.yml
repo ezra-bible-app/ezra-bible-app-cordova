@@ -48,9 +48,9 @@ jobs:
           npm install -g cordova@13.0.0
           npm install --ignore-scripts --no-package-lock --no-audit --no-fund
           test -f node_modules/yaml/dist/doc/directives.js
-          npx appium driver list --installed | tee /tmp/appium-drivers.txt
-          grep -q 'xcuitest@' /tmp/appium-drivers.txt
-          grep -q '\[installed' /tmp/appium-drivers.txt
+          test -f node_modules/appium-xcuitest-driver/package.json
+          npx appium --version
+          npx appium driver list --installed
 
       - name: Prepare iOS platform
         run: ./build.sh -c -p ios

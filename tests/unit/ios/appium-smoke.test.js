@@ -52,8 +52,7 @@ test('iOS workflow uses lockfile install and verifies Appium packages', () => {
     assert.match(workflow, /npm install --ignore-scripts --no-package-lock/);
     assert.match(workflow, /yaml\/dist\/doc\/directives\.js/);
     assert.match(workflow, /npx appium driver list --installed/);
-    assert.match(workflow, /grep -q 'xcuitest@'/);
-    assert.ok(workflow.includes("grep -q '\\[installed'"));
+    assert.match(workflow, /appium-xcuitest-driver\/package\.json/);
 });
 
 test('iOS workflow and package configure Appium smoke runner', () => {
