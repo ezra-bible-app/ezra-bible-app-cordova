@@ -213,7 +213,7 @@ jobs:
                       shutil.rmtree(derived_data / udid)
           PY
 
-      - name: Upload screenshot
+      - name: Upload smoke test screenshot
         if: always()
         uses: actions/upload-artifact@v7
         with:

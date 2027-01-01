@@ -110,7 +110,7 @@ jobs:
 
       # Not zipped, so that it can be viewed directly. The artifact is named after
       # the file.
-      - name: Upload screenshot
+      - name: Upload smoke test screenshot
         if: always()
         uses: actions/upload-artifact@v7
         with:
