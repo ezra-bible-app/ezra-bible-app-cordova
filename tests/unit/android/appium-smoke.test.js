@@ -38,6 +38,11 @@ test('Android Appium checks crash logs after relaunch', () => {
     assert.throws(() => checkForCrashes('emulator-5554', () => 'net.ezrabibleapp.cordova crash'), /app crashed/);
 });
 
+test('Android Appium discards Chromedriver sessions when leaving WebView context', () => {
+    const runner = fs.readFileSync(path.resolve(__dirname, '../../android/appium-smoke.js'), 'utf8');
+    assert.match(runner, /'appium:recreateChromeDriverSessions':\s*true/);
+});
+
 test('seeded Android closes the module assistant or proceeds when the chapter is visible', async () => {
     let closed = 0;
     let assistantVisible = true;

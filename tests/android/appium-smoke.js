@@ -175,6 +175,7 @@ async function main(argv) {
                 'appium:appActivity': '.MainActivity',
                 'appium:noReset': true,
                 'appium:dontStopAppOnReset': true,
+                'appium:recreateChromeDriverSessions': true,
                 'appium:newCommandTimeout': 3600,
                 'appium:ensureWebviewsHavePages': true,
                 'appium:showChromedriverLog': true

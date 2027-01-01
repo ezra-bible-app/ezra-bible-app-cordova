@@ -259,7 +259,9 @@ on macOS.
 - After an Android relaunch, attaching Chromedriver can catch Cordova's internal
   `gap_init:3` prompt during startup and report an unexpected empty alert. The
   smoke runner retries that specific empty-alert error when reconnecting after a
-  relaunch; repeated errors and non-empty alerts still fail the test.
+  relaunch; repeated errors and non-empty alerts still fail the test. It enables
+  `recreateChromeDriverSessions` so a failed restart does not leave a cached
+  offline Chromedriver that prevents a subsequent attachment attempt.
 - In a preseeded Android CI run, the Configure Bible Translations assistant
   covered the restored chapter after privacy confirmation. The smoke runner
   closes that specific assistant before checking chapter text and annotations.
