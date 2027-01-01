@@ -187,6 +187,17 @@ test('fails before changing the project when the tracked Swift source is missing
     assert.equal(fs.existsSync(path.join(root, 'platforms', 'ios', 'EzraSmokeUITests.swift')), false);
 });
 
+test('tracked iOS UI tests avoid full static-text enumeration and fixed sleeps', () => {
+    const root = path.resolve(__dirname, '../../..');
+    for (const name of ['EzraSmokeUITests.swift', 'EzraScreenshotUITests.swift']) {
+        const source = fs.readFileSync(path.join(root, 'tests', 'ios', name), 'utf8');
+        assert.equal(source.includes('webView.staticTexts.allElementsBoundByIndex'), false,
+            `${name} must not enumerate the whole WebView static-text tree`);
+        assert.equal(/Thread\.sleep\s*\(/.test(source), false,
+            `${name} must wait on UI state instead of fixed sleeps`);
+    }
+});
+
 test('does nothing when iOS is not being prepared', () => {
     assert.doesNotThrow(() => addIosUiTestTarget({ opts: { cordova: { platforms: ['android'] } } }));
 });

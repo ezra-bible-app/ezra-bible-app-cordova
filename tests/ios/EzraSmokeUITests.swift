@@ -119,10 +119,13 @@ final class EzraSmokeUITests: XCTestCase {
             scrollIntoBand(reference, in: webView, band: 0.12...0.48)
             let top = reference.frame.minY
             let bottom = nextReference.frame.minY
-            guard let verseStart = webView.staticTexts.matching(identifier: fragment).allElementsBoundByIndex.first(where: { candidate in
-                let center = candidate.frame.midY
-                return center >= top && center < bottom && candidate.isHittable
-            }), tag.isHittable else {
+            let verseStart = webView.staticTexts[fragment].firstMatch
+            guard verseStart.waitForExistence(timeout: 30), verseStart.isHittable else {
+                XCTFail("John 1:\(verse) or fixture tag was not accessible for assignment")
+                return false
+            }
+            let center = verseStart.frame.midY
+            guard center >= top && center < bottom, tag.isHittable else {
                 XCTFail("John 1:\(verse) or fixture tag was not accessible for assignment")
                 return false
             }
@@ -342,13 +345,14 @@ final class EzraSmokeUITests: XCTestCase {
             let bottom = nextReference.frame.minY
             let expected = annotations.tags.filter { $0.verses.contains(verse) }.map { $0.title } +
                 annotations.notes.filter { $0.verse == verse }.map { $0.text }
-            let staticTexts = webView.staticTexts.allElementsBoundByIndex
             for text in expected {
-                guard staticTexts.contains(where: { candidate in
-                    let center = candidate.frame.midY
-                    let labelMatches = candidate.identifier == text || candidate.label == text
-                    return labelMatches && center >= top && center < bottom && candidate.isHittable
-                }) else {
+                let candidate = webView.staticTexts[text].firstMatch
+                guard candidate.waitForExistence(timeout: 60), candidate.isHittable else {
+                    XCTFail("Expected annotation \(text) was not visible on John 1:\(verse)")
+                    return false
+                }
+                let center = candidate.frame.midY
+                guard center >= top && center < bottom else {
                     XCTFail("Expected annotation \(text) was not visible on John 1:\(verse)")
                     return false
                 }
@@ -487,12 +491,14 @@ final class EzraSmokeUITests: XCTestCase {
         let verseRow = verseReference.frame
         var previousRightEdge = verseRow.maxX
         for fragment in ["In", "the beginning", "was", "the Word"] {
-            let candidates = webView.staticTexts.matching(identifier: fragment).allElementsBoundByIndex
-            guard let word = candidates.first(where: { candidate in
-                let frame = candidate.frame
-                return candidate.isHittable && abs(frame.midY - verseRow.midY) <= verseRow.height &&
-                    frame.minX >= previousRightEdge && frame.minX - previousRightEdge <= 30
-            }) else {
+            let word = webView.staticTexts[fragment].firstMatch
+            guard word.waitForExistence(timeout: 30) else {
+                XCTFail("John 1:1 is missing visible text in order: \(fragment)")
+                return
+            }
+            let frame = word.frame
+            guard word.isHittable && abs(frame.midY - verseRow.midY) <= verseRow.height &&
+                frame.minX >= previousRightEdge && frame.minX - previousRightEdge <= 30 else {
                 XCTFail("John 1:1 is missing visible text in order: \(fragment)")
                 return
             }
