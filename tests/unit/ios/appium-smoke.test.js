@@ -49,7 +49,7 @@ test('iOS workflow uses lockfile install and verifies Appium packages', () => {
     const path = require('node:path');
     const root = path.resolve(__dirname, '../../..');
     const workflow = fs.readFileSync(path.join(root, '.github/workflows/ios-smoke-test.yml'), 'utf8');
-    assert.match(workflow, /npm install --ignore-scripts --no-package-lock/);
+    assert.match(workflow, /npm ci --ignore-scripts/);
     assert.match(workflow, /yaml\/dist\/doc\/directives\.js/);
     assert.match(workflow, /npx appium driver list --installed/);
     assert.match(workflow, /appium-xcuitest-driver\/package\.json/);
