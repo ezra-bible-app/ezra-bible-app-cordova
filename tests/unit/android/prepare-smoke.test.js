@@ -35,7 +35,11 @@ test('Android fixture starts with disabled reporting and the shared chapter and 
     const config = fixtureConfig();
     assert.equal(config.firstStartDone, false);
     assert.equal(config.sendCrashReports, false);
-    const tab = fixtureCache().tabConfiguration[0];
+    assert.equal(config.lastUsedVersion, require('../../../ezra-bible-app/package.json').version);
+    assert.equal(config.lastCloudSyncResult, '');
+    const cache = fixtureCache();
+    assert.equal(cache.cacheLocale, 'en');
+    const tab = cache.tabConfiguration[0];
     assert.equal(tab.book, chapterFixture.book);
     assert.equal(tab.chapter, chapterFixture.chapter);
     assert.equal(tab.bibleTranslationId, chapterFixture.module);

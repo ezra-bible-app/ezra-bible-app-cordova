@@ -36,16 +36,20 @@ function templateEntry(entries) {
 }
 
 function fixtureConfig() {
+    const sharedPackage = JSON.parse(fs.readFileSync(path.join(ROOT, 'ezra-bible-app/package.json'), 'utf8'));
     return {
         firstStartDone: false, sendCrashReports: false, checkNewReleases: false,
         useSystemTheme: false, appLocale: 'en', bibleTranslation: 'KJV',
         showTags: true, showNotes: true, showNoteIndicators: true,
-        bookLoadingMode: 'open-chapters-all-books'
+        bookLoadingMode: 'open-chapters-all-books',
+        lastUsedVersion: sharedPackage.version,
+        lastCloudSyncResult: ''
     };
 }
 
 function fixtureCache() {
     return {
+        cacheLocale: 'en',
         tabConfiguration: [{
             textType: 'book', book: 'John', chapter: 1, bookTitle: 'John',
             referenceBookTitle: 'John', bibleTranslationId: 'KJV',
