@@ -144,8 +144,8 @@ final class EzraSmokeUITests: XCTestCase {
             XCTFail("Note indicator for John 1:\(fixtureNote.verse) was not found")
             return false
         }
+        let webViewFrame = webView.frame
         for _ in 0..<8 {
-            let webViewFrame = webView.frame
             let position = (indicator.frame.midY - webViewFrame.minY) / webViewFrame.height
             if position >= 0.27 && position <= 0.48 { break }
             let startY: CGFloat = position < 0.27 ? 0.40 : 0.65
@@ -165,11 +165,11 @@ final class EzraSmokeUITests: XCTestCase {
             return false
         }
         var editorPositioned = false
+        let editorPane = webView.frame
         for _ in 0..<8 {
-            let webViewFrame = webView.frame
             let editorFrame = editor.frame
-            let top = webViewFrame.minY + min(180, webViewFrame.height * 0.35)
-            let bottom = webViewFrame.maxY - min(140, webViewFrame.height * 0.25)
+            let top = editorPane.minY + min(180, editorPane.height * 0.35)
+            let bottom = editorPane.maxY - min(140, editorPane.height * 0.25)
             if editor.isHittable && editorFrame.minY >= top && editorFrame.maxY <= bottom {
                 editorPositioned = true
                 break
@@ -193,11 +193,11 @@ final class EzraSmokeUITests: XCTestCase {
             return false
         }
         editor.typeText(fixtureNote.text)
+        let visiblePane = webView.frame
         let visibleReference = (1...10).lazy.map { webView.staticTexts["1:\($0)"].firstMatch }.first { reference in
             guard reference.isHittable else { return false }
             let frame = reference.frame
-            let pane = webView.frame
-            return frame.minY >= pane.minY + 100 && frame.maxY <= pane.maxY - 40
+            return frame.minY >= visiblePane.minY + 100 && frame.maxY <= visiblePane.maxY - 40
         }
         guard let visibleReference = visibleReference else {
             XCTFail("No verse reference was accessible to dismiss the keyboard")
@@ -209,12 +209,12 @@ final class EzraSmokeUITests: XCTestCase {
             XCTFail("Save control for John 1:\(fixtureNote.verse) was not found")
             return false
         }
+        let savePane = webView.frame
         for _ in 0..<8 {
             let frame = save.frame
-            let pane = webView.frame
-            if save.isHittable && frame.minY >= pane.minY + 100 && frame.maxY <= pane.maxY - 80 { break }
-            let startY: CGFloat = frame.midY < pane.minY + 100 ? 0.40 : 0.65
-            let endY: CGFloat = frame.midY < pane.minY + 100 ? 0.65 : 0.40
+            if save.isHittable && frame.minY >= savePane.minY + 100 && frame.maxY <= savePane.maxY - 80 { break }
+            let startY: CGFloat = frame.midY < savePane.minY + 100 ? 0.40 : 0.65
+            let endY: CGFloat = frame.midY < savePane.minY + 100 ? 0.65 : 0.40
             webView.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: startY)).press(
                 forDuration: 0.1,
                 thenDragTo: webView.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: endY)),
@@ -233,12 +233,12 @@ final class EzraSmokeUITests: XCTestCase {
             XCTFail("Saved note for John 1:\(fixtureNote.verse) was not found")
             return false
         }
+        let savedNotePane = webView.frame
         for _ in 0..<8 {
             let frame = savedNote.frame
-            let pane = webView.frame
-            if savedNote.isHittable && frame.minY >= pane.minY + 120 && frame.maxY <= pane.maxY - 100 { break }
-            let startY: CGFloat = frame.midY < pane.minY + 120 ? 0.40 : 0.65
-            let endY: CGFloat = frame.midY < pane.minY + 120 ? 0.65 : 0.40
+            if savedNote.isHittable && frame.minY >= savedNotePane.minY + 120 && frame.maxY <= savedNotePane.maxY - 100 { break }
+            let startY: CGFloat = frame.midY < savedNotePane.minY + 120 ? 0.40 : 0.65
+            let endY: CGFloat = frame.midY < savedNotePane.minY + 120 ? 0.65 : 0.40
             webView.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: startY)).press(
                 forDuration: 0.1,
                 thenDragTo: webView.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: endY)),
