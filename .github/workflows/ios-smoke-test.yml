@@ -148,25 +148,6 @@ jobs:
             --app "$IOS_APP" \
             --module-cache "${RUNNER_TEMP}/ezra-smoke-kjv"
 
-      - name: Verify iOS UI test scheme
-        run: |
-          if [[ -d platforms/ios/App.xcworkspace ]]; then
-            echo "IOS_XCODE_CONTAINER=workspace" >> "$GITHUB_ENV"
-            xcode_container_args=(-workspace "platforms/ios/App.xcworkspace")
-          elif [[ -d platforms/ios/App.xcodeproj ]]; then
-            echo "IOS_XCODE_CONTAINER=project" >> "$GITHUB_ENV"
-            xcode_container_args=(-project "platforms/ios/App.xcodeproj")
-          else
-            echo "Neither App.xcworkspace nor App.xcodeproj exists under platforms/ios."
-            exit 1
-          fi
-          schemes=$(xcodebuild -list "${xcode_container_args[@]}")
-          printf '%s\n' "$schemes"
-          if ! printf '%s\n' "$schemes" | sed -n '/Schemes:/,$p' | grep -Eq '^[[:space:]]+EzraSmokeUITests[[:space:]]*$'; then
-            echo "EzraSmokeUITests is missing from the generated Xcode schemes."
-            exit 1
-          fi
-
       - name: Run iOS Appium smoke test
         run: |
           set -o pipefail
@@ -179,18 +160,10 @@ jobs:
         run: |
           mkdir -p smoke-test-output
           rm -f smoke-test-output/screenshot.png
-          result_bundle="smoke-test-output/ios-ui-tests-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.xcresult"
-          attachments=$(mktemp -d "${RUNNER_TEMP}/ezra-ios-attachments.XXXXXX")
-          trap 'rm -rf "$attachments"' EXIT
-          if [[ -d "$result_bundle" ]] && \
-              xcrun xcresulttool export attachments --path "$result_bundle" --output-path "$attachments" && \
-              node tests/ios/select-smoke-screenshot.js "$attachments" smoke-test-output/screenshot.png; then
-            echo "Exported XCTest screenshot."
-          elif [[ -n "${IOS_UDID:-}" ]]; then
-            echo "XCTest screenshot unavailable; capturing the current Simulator screen."
+          if [[ -n "${IOS_UDID:-}" ]]; then
             xcrun simctl io "$IOS_UDID" screenshot smoke-test-output/screenshot.png || true
           else
-            echo "No XCTest screenshot or Simulator available."
+            echo "No Simulator available."
           fi
 
       - name: Remove smoke-test simulator

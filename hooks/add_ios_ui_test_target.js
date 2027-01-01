@@ -23,7 +23,7 @@ const xcode = require('xcode');
 const APP_NAME = 'App';
 const TEST_NAME = 'EzraSmokeUITests';
 const FIXTURE_NAME = 'EzraSmokeScenarios.json';
-const SOURCE_NAMES = [TEST_NAME, 'EzraTestSupport', 'EzraScreenshotUITests'].map(name => `${name}.swift`);
+const SOURCE_NAMES = ['EzraTestSupport', 'EzraScreenshotUITests'].map(name => `${name}.swift`);
 const TEST_BUNDLE_ID = 'net.ezrabibleapp.cordova.uitests';
 const UI_TEST_PRODUCT_TYPE = 'com.apple.product-type.bundle.ui-testing';
 const SCREENSHOT_ORIENTATION_MARKER = '// Ezra screenshot orientation';
@@ -154,10 +154,6 @@ module.exports = function(context) {
         throw new Error(`Tracked iOS UI test source not found: ${source}`);
       }
     }
-    const trackedFixture = path.join(root, 'tests', 'scenarios.json');
-    if (!fs.existsSync(trackedFixture)) {
-      throw new Error(`Shared smoke fixture not found: ${trackedFixture}`);
-    }
     configureScreenshotOrientation(platformRoot);
 
     const { ConfigParser } = context.requireCordovaModule('cordova-common');
@@ -178,10 +174,15 @@ module.exports = function(context) {
 
     let testTarget = findNativeTarget(project, TEST_NAME);
     let testId = testTarget ? testTarget.id : null;
+    if (testId && project.hasFile('EzraSmokeUITests.swift')) {
+      project.removeSourceFile('EzraSmokeUITests.swift', { target: testId }, project.getFirstProject().firstProject.mainGroup);
+    }
+    if (testId && project.hasFile(FIXTURE_NAME)) {
+      project.removeResourceFile(FIXTURE_NAME, { target: testId }, project.getFirstProject().firstProject.mainGroup);
+    }
     for (const source of trackedSources) {
         fs.copyFileSync(source, path.join(platformRoot, path.basename(source)));
     }
-    fs.copyFileSync(trackedFixture, path.join(platformRoot, FIXTURE_NAME));
 
     if (!testId) {
         testTarget = project.addTarget(TEST_NAME, 'unit_test_bundle', TEST_NAME, TEST_BUNDLE_ID);
@@ -201,10 +202,6 @@ module.exports = function(context) {
             project.addSourceFile(name, { target: testId }, project.getFirstProject().firstProject.mainGroup);
         }
     }
-
-      if (!project.hasFile(FIXTURE_NAME)) {
-        project.addResourceFile(FIXTURE_NAME, { target: testId }, project.getFirstProject().firstProject.mainGroup);
-      }
 
     const nativeTestTarget = project.pbxNativeTargetSection()[testId];
     removeTargetDependency(project, project.pbxNativeTargetSection()[appId], testId);

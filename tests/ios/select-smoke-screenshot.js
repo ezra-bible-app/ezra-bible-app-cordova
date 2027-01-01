@@ -19,9 +19,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const preferredTests = ['testFirstLaunchReachesPrivacyOptions', 'testCordovaWebViewLaunches'];
-
-function selectScreenshot(manifest, directory, testNames = preferredTests) {
+function selectScreenshot(manifest, directory, testNames) {
   if (!Array.isArray(manifest)) throw new Error('Invalid attachment manifest');
   for (const testName of testNames) {
     const matches = manifest.filter(test =>
@@ -39,21 +37,7 @@ function selectScreenshot(manifest, directory, testNames = preferredTests) {
       }
     }
   }
-  throw new Error('No Ezra app screen attachment found for the iOS smoke tests');
-}
-
-if (require.main === module) {
-  try {
-    const [directory, destination] = process.argv.slice(2);
-    if (!directory || !destination) throw new Error('Usage: node tests/ios/select-smoke-screenshot.js <attachments-directory> <destination>');
-    const manifest = JSON.parse(fs.readFileSync(path.join(directory, 'manifest.json'), 'utf8'));
-    const source = selectScreenshot(manifest, directory);
-    fs.copyFileSync(source, destination);
-    console.log(`Using XCTest screenshot: ${path.basename(source)}`);
-  } catch (error) {
-    console.error(error.message);
-    process.exitCode = 1;
-  }
+  throw new Error('No Ezra app screen attachment found for the requested iOS test');
 }
 
 module.exports = { selectScreenshot };

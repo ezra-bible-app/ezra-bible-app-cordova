@@ -143,12 +143,11 @@ remain as strong as before:
   assertions. A missing or malformed cache entry falls back to a fresh render.
 - XCTest waits for element and application state instead of sleeping for fixed
   delays before rendering or capture. Teardown screenshots and accessibility
-  hierarchies are retained only for failing smoke and screenshot tests.
-- Smoke and screenshot assertions cache fixed WebView frames and batch static-text
-  snapshots per verse. This reduces repeated WebKit accessibility lookups while
-  preserving the same geometry and hittability checks.
-- Module, privacy, navigation and book-selection loops stop early once their
-  controls become hittable instead of continuing through the full swipe budget.
+  hierarchies are retained for failing screenshot tests.
+- Screenshot assertions cache fixed WebView frames and batch static-text
+  snapshots per verse to reduce repeated WebKit accessibility lookups.
+- Module-selection loops stop early once their controls become hittable instead
+  of continuing through the full swipe budget.
 - iOS smoke CI preseeds the KJV `.sword` module, SQLite tags/notes, chapter HTML
   cache and display options before Appium starts. It checks the first-run privacy
   prompt and persisted settings, module files, cached chapter, visible annotations
@@ -165,9 +164,8 @@ Measurements are evidence, not guarantees: a representative iPhone run reduced
 `testRenderPassage` from 24.9–52.9 s in earlier recorded runs to about 13–17 s
 after removing fixed sleeps, and `testCapture` from 41.8–50.2 s to about 34 s
 in one run. These runs used different Simulator states and do not establish a
-controlled regression. Earlier smoke timings ranged from 817 s to 895 s, including
-one run that overlapped a screenshot set, so smoke timing requires a clean,
-single-workload comparison. App relaunches between screenshot test methods remain
+controlled regression. Earlier XCTest smoke timings ranged from 817 s to 895 s;
+those numbers do not measure the current Appium smoke test. App relaunches between screenshot test methods remain
 useful because they isolate rendered cache, SQLite, theme and selection state;
 reusing app state has not been treated as safe enough to replace that isolation.
 

@@ -45,11 +45,9 @@ function fixture(t) {
         path.join(appDirectory, 'ViewController.swift'));
     const testSourceDirectory = path.join(root, 'tests', 'ios');
     fs.mkdirSync(testSourceDirectory, { recursive: true });
-    for (const name of ['EzraSmokeUITests.swift', 'EzraTestSupport.swift', 'EzraScreenshotUITests.swift']) {
+    for (const name of ['EzraTestSupport.swift', 'EzraScreenshotUITests.swift']) {
         fs.copyFileSync(path.resolve(__dirname, '../../ios', name), path.join(testSourceDirectory, name));
     }
-    fs.copyFileSync(path.resolve(__dirname, '../../scenarios.json'),
-        path.join(root, 'tests', 'scenarios.json'));
     fs.writeFileSync(path.join(root, 'config.xml'), `<?xml version="1.0"?>
 <widget xmlns="http://www.w3.org/ns/widgets">
   <platform name="ios"><preference name="deployment-target" value="15.0" /></platform>
@@ -104,20 +102,14 @@ test('creates an idempotent UI-test target, app dependency and shared scheme', (
     assert.equal(fs.readFileSync(path.join(root, 'platforms', 'ios', 'App.xcodeproj',
         'xcshareddata', 'xcschemes', 'EzraSmokeUITests.xcscheme'), 'utf8').includes(testId), true);
     assert.equal(fs.existsSync(path.join(root, 'platforms', 'ios',
-        'EzraSmokeUITests.swift')), true);
+        'EzraScreenshotUITests.swift')), true);
     const sourcePhase = testTarget.buildPhases
         .map(phase => project.hash.project.objects.PBXSourcesBuildPhase[phase.value])
         .find(Boolean);
     assert.ok(sourcePhase);
     const buildFiles = project.hash.project.objects.PBXBuildFile;
     const fileReferences = project.hash.project.objects.PBXFileReference;
-    const resourcePhase = testTarget.buildPhases
-        .map(phase => project.hash.project.objects.PBXResourcesBuildPhase[phase.value])
-        .find(Boolean);
-    assert.ok(resourcePhase);
-    const fixtureReference = resourcePhase.files.map(source => fileReferences[buildFiles[source.value].fileRef])
-        .find(reference => reference.path.replace(/^"|"$/g, '') === 'EzraSmokeScenarios.json');
-    assert.ok(fixtureReference, 'Shared fixture must be included in the UI-test resources');
+    assert.equal(Boolean(project.hasFile('EzraSmokeScenarios.json')), false);
     for (const source of sourcePhase.files) {
         const buildFile = buildFiles[source.value];
         const fileReference = fileReferences[buildFile.fileRef];
@@ -127,50 +119,31 @@ test('creates an idempotent UI-test target, app dependency and shared scheme', (
     }
 
     const firstProject = fs.readFileSync(projectPath, 'utf8');
-    const trackedSource = path.join(root, 'tests', 'ios', 'EzraSmokeUITests.swift');
-    const generatedSource = path.join(root, 'platforms', 'ios', 'EzraSmokeUITests.swift');
-    const trackedFixture = path.join(root, 'tests', 'scenarios.json');
-    const generatedFixture = path.join(root, 'platforms', 'ios', 'EzraSmokeScenarios.json');
+    const trackedSource = path.join(root, 'tests', 'ios', 'EzraScreenshotUITests.swift');
+    const generatedSource = path.join(root, 'platforms', 'ios', 'EzraScreenshotUITests.swift');
     fs.appendFileSync(trackedSource, '\n// refreshed by prepare');
-    fs.appendFileSync(trackedFixture, '\n');
     addIosUiTestTarget(context);
     assert.equal(fs.readFileSync(projectPath, 'utf8'), firstProject);
     assert.equal(fs.readFileSync(generatedSource, 'utf8'), fs.readFileSync(trackedSource, 'utf8'));
-    assert.equal(fs.readFileSync(generatedFixture, 'utf8'), fs.readFileSync(trackedFixture, 'utf8'));
     const viewController = fs.readFileSync(path.join(root, 'platforms', 'ios', 'App', 'ViewController.swift'), 'utf8');
     assert.doesNotMatch(viewController, /setNeedsUpdateOfSupportedInterfaceOrientations\(\)/);
     assert.match(viewController, /requestGeometryUpdate\(\.iOS\(interfaceOrientations: mask\)\)/);
     assert.match(viewController, /--ezra-screenshot-orientation=/);
 });
 
-test('fails before changing the project when the shared fixture is missing', (t) => {
-    const { root, projectPath, context } = fixture(t);
-    fs.rmSync(path.join(root, 'tests', 'scenarios.json'));
-    const originalProject = fs.readFileSync(projectPath, 'utf8');
-    assert.throws(() => addIosUiTestTarget(context), /Shared smoke fixture not found/);
-    assert.equal(fs.readFileSync(projectPath, 'utf8'), originalProject);
-});
-
-test('adds the shared fixture to an existing UI-test target', (t) => {
+test('removes the legacy smoke fixture from an existing UI-test target', (t) => {
     const { projectPath, context } = fixture(t);
     addIosUiTestTarget(context);
     const oldProject = parsedProject(projectPath);
     const testId = Object.entries(oldProject.pbxNativeTargetSection())
         .find(([id, target]) => !id.endsWith('_comment') &&
             target.name.replace(/^"|"$/g, '') === 'EzraSmokeUITests')[0];
-    oldProject.removeResourceFile('EzraSmokeScenarios.json', { target: testId }, oldProject.getFirstProject().firstProject.mainGroup);
+    oldProject.addResourceFile('EzraSmokeScenarios.json', { target: testId }, oldProject.getFirstProject().firstProject.mainGroup);
     fs.writeFileSync(projectPath, oldProject.writeSync());
 
     addIosUiTestTarget(context);
     const project = parsedProject(projectPath);
-    const target = project.pbxNativeTargetSection()[testId];
-    const resourcePhase = target.buildPhases
-        .map(phase => project.hash.project.objects.PBXResourcesBuildPhase[phase.value])
-        .find(Boolean);
-    const buildFiles = project.hash.project.objects.PBXBuildFile;
-    const fileReferences = project.hash.project.objects.PBXFileReference;
-    assert.ok(resourcePhase.files.some(source =>
-        fileReferences[buildFiles[source.value].fileRef].path.replace(/^"|"$/g, '') === 'EzraSmokeScenarios.json'));
+    assert.equal(Boolean(project.hasFile('EzraSmokeScenarios.json')), false);
 });
 
 test('repairs a missing app dependency on an existing UI-test target', (t) => {
@@ -194,20 +167,35 @@ test('repairs a missing app dependency on an existing UI-test target', (t) => {
         dependencies[reference.value]?.target === appId));
 });
 
+test('removes the legacy smoke source from an existing screenshot target', (t) => {
+    const { projectPath, context } = fixture(t);
+    addIosUiTestTarget(context);
+    const oldProject = parsedProject(projectPath);
+    const testId = Object.entries(oldProject.pbxNativeTargetSection())
+        .find(([id, target]) => !id.endsWith('_comment') &&
+            target.name.replace(/^"|"$/g, '') === 'EzraSmokeUITests')[0];
+    oldProject.addSourceFile('EzraSmokeUITests.swift', { target: testId }, oldProject.getFirstProject().firstProject.mainGroup);
+    fs.writeFileSync(projectPath, oldProject.writeSync());
+    addIosUiTestTarget(context);
+    const project = parsedProject(projectPath);
+    assert.equal(Boolean(project.hasFile('EzraSmokeUITests.swift')), false);
+    assert.ok(project.hasFile('EzraScreenshotUITests.swift'));
+});
+
 test('fails before changing the project when the tracked Swift source is missing', (t) => {
     const { root, projectPath, context } = fixture(t);
-    const trackedSource = path.join(root, 'tests', 'ios', 'EzraSmokeUITests.swift');
+    const trackedSource = path.join(root, 'tests', 'ios', 'EzraScreenshotUITests.swift');
     fs.rmSync(trackedSource);
     const originalProject = fs.readFileSync(projectPath, 'utf8');
 
     assert.throws(() => addIosUiTestTarget(context), /Tracked iOS UI test source not found/);
     assert.equal(fs.readFileSync(projectPath, 'utf8'), originalProject);
-    assert.equal(fs.existsSync(path.join(root, 'platforms', 'ios', 'EzraSmokeUITests.swift')), false);
+    assert.equal(fs.existsSync(path.join(root, 'platforms', 'ios', 'EzraScreenshotUITests.swift')), false);
 });
 
 test('tracked iOS UI tests avoid full static-text enumeration and fixed sleeps', () => {
     const root = path.resolve(__dirname, '../../..');
-    for (const name of ['EzraSmokeUITests.swift', 'EzraScreenshotUITests.swift']) {
+    for (const name of ['EzraScreenshotUITests.swift']) {
         const source = fs.readFileSync(path.join(root, 'tests', 'ios', name), 'utf8');
         assert.equal(source.includes('webView.staticTexts.allElementsBoundByIndex'), false,
             `${name} must not enumerate the whole WebView static-text tree`);

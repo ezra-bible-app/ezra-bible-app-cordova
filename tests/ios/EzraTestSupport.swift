@@ -20,25 +20,6 @@ import Foundation
 import XCTest
 
 extension XCTestCase {
-    /// Drags until the element's vertical center is within the band, given as fractions of the web view height.
-    func scrollIntoBand(
-        _ element: XCUIElement, in webView: XCUIElement, band: ClosedRange<CGFloat>,
-        drag: ClosedRange<CGFloat> = 0.40...0.65, attempts: Int = 8
-    ) {
-        let webViewFrame = webView.frame
-        for _ in 0..<attempts {
-            let position = (element.frame.midY - webViewFrame.minY) / webViewFrame.height
-            if band.contains(position) { break }
-            let startY = position < band.lowerBound ? drag.lowerBound : drag.upperBound
-            let endY = position < band.lowerBound ? drag.upperBound : drag.lowerBound
-            webView.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: startY)).press(
-                forDuration: 0.1,
-                thenDragTo: webView.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: endY)),
-                withVelocity: .slow, thenHoldForDuration: 0.1
-            )
-        }
-    }
-
     /// Expects the module assistant's language page to be opening.
     func installModule(
         _ moduleCode: String, language: String, repository: String = "CrossWire", in webView: XCUIElement
