@@ -16,9 +16,11 @@
             <path event="launchedAppFromLink" url="*" />
         </host>
     </universal-links>
+    <hook src="hooks/minify_bundles.js" type="after_prepare" />
     <platform name="android">
         <hook src="hooks/update_build_gradle.js" type="before_build" />
-        <hook src="hooks/deploy_app_sources.js" type="before_build" />
+        <hook src="hooks/deploy_app_sources.js" type="before_prepare" />
+        <hook src="hooks/fix_android_node_initialization.js" type="after_prepare" />
         <resource-file src="native-android/EzraWindowInsets.java" target="app/src/main/java/net/ezrabibleapp/cordova/EzraWindowInsets.java" />
         <config-file target="res/xml/config.xml" parent="/*">
             <feature name="EzraWindowInsets">
@@ -66,6 +68,7 @@
         <hook src="hooks/update_ios_deployment_target.js" type="after_prepare" />
         <hook src="hooks/fix_ios_keyboard_header.js" type="after_prepare" />
         <hook src="hooks/fix_ios_generated_plugins.js" type="after_prepare" />
+        <hook src="hooks/add_ios_ui_test_target.js" type="after_prepare" />
         <!--<hook src="hooks/enable_ios_multicast.js" type="after_prepare" />-->
         <preference name="deployment-target" value="15.0" />
         <preference name="resizeOnFullScreen" value="true" />

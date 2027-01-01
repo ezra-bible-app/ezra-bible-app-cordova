@@ -1,7 +1,10 @@
 ext.cdvMinSdkVersion=24
 ext.cdvCompileSdkVersion=36
 ext.cdvTargetSdkVersion=36
-ext.cdvReleaseSigningPropertiesFile="../../../release-signing.properties"
+// The signing config is not in the repository; debug builds work without it
+if (file("../../../release-signing.properties").exists()) {
+    ext.cdvReleaseSigningPropertiesFile="../../../release-signing.properties"
+}
 
 android {
     defaultConfig {
@@ -12,6 +15,17 @@ android {
 
         ndk {
             abiFilters "armeabi-v7a", "arm64-v8a"
+            // Only for emulator builds, e.g. the smoke test
+            if (System.getenv("EZRA_ANDROID_X86_64") == "1") {
+                abiFilters "x86_64"
+            }
+        }
+
+        // node-gyp's obj.target copies are build intermediates, not loadable entry points.
+        tasks.matching { it.name.startsWith("CopyBuiltNpmAssets") }.configureEach {
+            exclude "node_modules/node-bible-sync/build/Release/obj.target/**"
+            exclude "node_modules/node-sword-interface/build/Release/obj.target/**"
+            exclude "node_modules/sqlite3/build/Release/obj.target/**"
         }
     }
 }

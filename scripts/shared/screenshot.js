@@ -1,0 +1,178 @@
+const fs = require('fs');
+const path = require('path');
+const { parseArgs } = require('util');
+
+function parseReference(reference, parts) {
+    const match = /^([1-3]?[A-Za-z]+)\.([1-9]\d{0,2})(?:\.([1-9]\d{0,2}))?$/.exec(reference);
+    if (!match || (match[3] !== undefined) !== (parts === 3)) {
+        throw new Error(`Invalid OSIS reference "${reference}", expected e.g. ${parts === 3 ? 'John.3.16' : 'John.3'}`);
+    }
+    return { book: match[1], chapter: Number(match[2]), verse: match[3] && Number(match[3]) };
+}
+
+function parseOptions(argv, availableLocales, platform = 'ios', root = path.resolve(__dirname, '../..')) {
+    const string = fallback => ({ type: 'string', ...(fallback !== undefined && { default: fallback }) });
+    const defaults = platform === 'android'
+        ? { device: 'Pixel 9', outputDirectory: 'smoke-test-output/screenshots' }
+        : { device: 'iPhone 17', outputDirectory: 'smoke-test-output/screenshots' };
+    const { values } = parseArgs({
+        args: argv,
+        allowNegative: true,
+        options: {
+            passage: string(), tags: string(''), assign: string(''), device: string(defaults.device), runtime: string(),
+            orientation: string(),
+            locale: string('en'), translation: string('KJV'), 'translation-language': string('English'),
+            repository: string('CrossWire'),
+            theme: string('light'), 'status-bar': string('clean'), 'scroll-to': string(), output: string(),
+            'red-letters': { type: 'boolean', default: true },
+            'tag-panel': { type: 'boolean', default: false }, 'selected-verse': string(),
+            'skip-build': { type: 'boolean', default: false },
+            reset: { type: 'boolean', default: false }, help: { type: 'boolean', default: false }
+        }
+    });
+    if (values.help) return { help: true };
+    if (!values.passage) throw new Error('--passage is required');
+
+    const passage = parseReference(values.passage, 2);
+    const inPassage = text => {
+        const reference = parseReference(text, 3);
+        if (reference.book !== passage.book || reference.chapter !== passage.chapter) {
+            throw new Error(`${text} is not part of ${values.passage}`);
+        }
+        return reference.verse;
+    };
+    const list = (text, separator) => text.split(separator).map(item => item.trim()).filter(Boolean);
+
+    const assignments = [];
+    for (const entry of list(values.assign, ';')) {
+        const separator = entry.lastIndexOf(':');
+        const tag = entry.slice(0, separator).trim();
+        if (separator < 0 || !tag) throw new Error(`Invalid assignment "${entry}", expected Tag:John.3.16`);
+        for (const reference of list(entry.slice(separator + 1), ',')) {
+            assignments.push({ tag, verse: inPassage(reference) });
+        }
+    }
+    const listedTags = list(values.tags, ',');
+    const unknown = listedTags.length && assignments.find(({ tag }) => !listedTags.includes(tag));
+    if (unknown) throw new Error(`Assigned tag "${unknown.tag}" is missing from --tags`);
+    const tags = [...new Set(listedTags.length ? listedTags : assignments.map(({ tag }) => tag))];
+
+    if (!availableLocales.includes(values.locale)) {
+        throw new Error(`Unknown locale "${values.locale}", available: ${availableLocales.join(', ')}`);
+    }
+    if (!/^[A-Za-z0-9_]+$/.test(values.translation)) throw new Error('Invalid translation code');
+    if (!['light', 'dark'].includes(values.theme)) throw new Error('--theme must be light or dark');
+    if (!['clean', 'default'].includes(values['status-bar'])) throw new Error('--status-bar must be clean or default');
+    const tablet = platform === 'android' ? /\btablet\b/i.test(values.device) : /^iPad\b/i.test(values.device);
+    const orientation = values.orientation || (tablet ? 'landscape' : 'portrait');
+    if (!['portrait', 'landscape'].includes(orientation)) throw new Error('--orientation must be portrait or landscape');
+
+    return {
+        passage, tags, assignments,
+        scrollTo: values['scroll-to'] ? inPassage(values['scroll-to']) : assignments[0]?.verse,
+        selectedVerse: values['selected-verse'] ? inPassage(values['selected-verse']) : null,
+        device: values.device,
+        orientation,
+        runtime: values.runtime,
+        locale: values.locale,
+        translation: values.translation,
+        translationLanguage: values['translation-language'],
+        repository: values.repository,
+        theme: values.theme,
+        redLetters: values['red-letters'],
+        cleanStatusBar: values['status-bar'] === 'clean',
+        tagPanel: values['tag-panel'],
+        skipBuild: values['skip-build'],
+        reset: values.reset,
+        output: path.resolve(values.output || path.join(root, defaults.outputDirectory, `${values.passage}.png`))
+    };
+}
+
+function parseRenderedChapter(html, book, chapter) {
+    const verses = [];
+    for (const segment of html.split('abs-verse-nr="').slice(1)) {
+        const absolute = /^(\d+)"/.exec(segment);
+        const anchor = new RegExp(`name="[^"]* ${book} (\\d+):(\\d+)"`).exec(segment);
+        const label = /class="verse-reference-content"[^>]*>([^<]+)</.exec(segment);
+        if (!absolute || !anchor || !label || Number(anchor[1]) !== chapter) continue;
+        const fullName = /name="([^"]+)"/.exec(segment);
+        verses.push({ verse: Number(anchor[2]), absolute: Number(absolute[1]), label: label[1].trim(), anchor: fullName?.[1] || null });
+    }
+    return verses;
+}
+
+function parseBookTitle(menuHtml, book) {
+    for (const [, attributes, title] of (menuHtml || '').matchAll(/<a\b([^>]*)>([^<]*)<\/a>/g)) {
+        if (/\shref="([^"]*)"/.exec(attributes)?.[1] !== book) continue;
+        return { title: title.trim(), reference: /\sbook-name="([^"]*)"/.exec(attributes)?.[1] };
+    }
+    return null;
+}
+
+function sqlString(value) {
+    return `'${String(value).replace(/'/g, "''")}'`;
+}
+
+function addSelectedVerseClasses(cachedText, absoluteVerseNumber) {
+    if (!cachedText || !absoluteVerseNumber) return cachedText;
+    return cachedText.replace(
+        new RegExp(`(<div\\b[^>]*\\bverse-nr-${absoluteVerseNumber}\\b[^>]*>[\\s\\S]*?<div\\s+class="verse-text-container)([^"]*)(")`),
+        (match, prefix, existingClasses, quote) => {
+            const classes = new Set(existingClasses.trim().split(/\s+/).filter(Boolean));
+            classes.add('ui-selected');
+            classes.add('ui-selectee');
+            return `${prefix} ${Array.from(classes).join(' ')}${quote}`;
+        }
+    );
+}
+
+function hasSelectedVerseClass(cachedText, absoluteVerseNumber) {
+    if (!cachedText || !absoluteVerseNumber) return false;
+    const verseBox = new RegExp(`<div\\b[^>]*\\bverse-nr-${absoluteVerseNumber}\\b[^>]*>`, 's').exec(cachedText);
+    if (!verseBox) return false;
+    const remainingHtml = cachedText.slice(verseBox.index + verseBox[0].length);
+    const nextVerse = /<div\b[^>]*\bverse-nr-\d+\b/.exec(remainingHtml);
+    const verseHtml = nextVerse ? remainingHtml.slice(0, nextVerse.index) : remainingHtml;
+    return /<div\s+class="verse-text-container[^"]*\bui-selected\b[^"]*"/.test(verseHtml);
+}
+
+function getPngDimensions(image) {
+    const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+    if (image.length < 24 || !image.subarray(0, 8).equals(signature)) {
+        throw new Error('The captured screenshot is not a valid PNG');
+    }
+    return { width: image.readUInt32BE(16), height: image.readUInt32BE(20) };
+}
+
+function buildSeedSql(passage, tags, assignments, verses, date = new Date()) {
+    const now = sqlString(date.toISOString().replace('T', ' ').replace('Z', ' +00:00'));
+    const sql = ['BEGIN;', ...['VerseTags', 'TagGroupMembers', 'Tags', 'Notes', 'VerseReferences']
+        .map(table => `DELETE FROM ${table};`)];
+    tags.forEach((tag, index) => sql.push(
+        `INSERT INTO Tags (id, title, createdAt, updatedAt) VALUES (${index + 1}, ${sqlString(tag)}, ${now}, ${now});`));
+    const referenceIds = new Map();
+    const links = new Set();
+    for (const { tag, verse } of assignments) {
+        const rendered = verses.find(candidate => candidate.verse === verse);
+        if (!rendered) throw new Error(`Verse ${passage.book}.${passage.chapter}.${verse} does not exist`);
+        if (!referenceIds.has(verse)) {
+            referenceIds.set(verse, referenceIds.size + 1);
+            sql.push('INSERT INTO VerseReferences (id, bibleBookId, chapter, verseNr, absoluteVerseNrEng, absoluteVerseNrHeb) ' +
+                `SELECT ${referenceIds.get(verse)}, id, ${passage.chapter}, ${verse}, ${rendered.absolute}, ${rendered.absolute} ` +
+                `FROM BibleBooks WHERE shortTitle = ${sqlString(passage.book)};`);
+        }
+        links.add(`(${referenceIds.get(verse)}, ${tags.indexOf(tag) + 1}, ${now}, ${now})`);
+    }
+    if (links.size) sql.push(`INSERT INTO VerseTags (verseReferenceId, tagId, createdAt, updatedAt) VALUES ${[...links].join(', ')};`);
+    sql.push('COMMIT;');
+    return sql.join('\n');
+}
+
+function readJson(file, fallback) {
+    return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : fallback;
+}
+
+module.exports = {
+    parseReference, parseOptions, parseRenderedChapter, parseBookTitle, sqlString,
+    addSelectedVerseClasses, hasSelectedVerseClass, getPngDimensions, buildSeedSql, readJson
+};

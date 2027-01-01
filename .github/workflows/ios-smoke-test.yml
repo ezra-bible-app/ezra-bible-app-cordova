@@ -1,0 +1,195 @@
+name: iOS smoke test
+
+on:
+  push:
+    branches: [master, development]
+  pull_request:
+    branches: [master, development]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke-test:
+    name: Build and run on simulator
+    runs-on: self-hosted
+    timeout-minutes: 60
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: true
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: ezra-bible-app/.nvmrc
+          package-manager-cache: false
+
+      - name: Install Cordova and app dependencies
+        run: |
+          npm install -g cordova@13.0.0
+          npm --prefix ezra-bible-app install
+
+      - name: Prepare iOS platform
+        run: ./build.sh -c -p ios
+
+      - name: Build debug app
+        run: ./build.sh -p ios
+
+      - name: Verify app
+        id: verify-app
+        run: |
+          set -e
+          app=""
+
+          for candidate in $(find platforms/ios/build/Debug-iphonesimulator -type d -name '*.app' -print 2>/dev/null); do
+            if test -f "$candidate/Info.plist"; then
+              app="$candidate"
+              break
+            fi
+          done
+
+          if test -z "$app"; then
+            app=$(find platforms/ios/build -type d -name '*.app' -print -quit 2>/dev/null || true)
+          fi
+
+          if test -z "$app" || test ! -f "$app/Info.plist"; then
+            echo "No valid iOS app bundle found after the Cordova build."
+            echo "Cordova: $(npx cordova --version)"
+            xcodebuild -version
+            echo "Build output inventory:"
+            find platforms/ios/build -maxdepth 4 -print 2>/dev/null | sort | tail -n 200 || true
+            exit 1
+          fi
+
+          echo "IOS_APP=$app" >> "$GITHUB_ENV"
+          echo "app=$app" >> "$GITHUB_OUTPUT"
+          echo "Verified iOS app: $app"
+
+      - name: Upload debug app
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-debug-ios
+          path: ${{ steps.verify-app.outputs.app }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Create and boot iPhone simulator
+        run: |
+          read -r device_type runtime <<EOF
+          $(python3 - <<'PY'
+          import json
+          import subprocess
+
+          data = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]))
+          for runtime, devices in reversed(list(data["devices"].items())):
+              iphone = next((device for device in devices if device["name"].startswith("iPhone")), None)
+              if iphone:
+                  print(iphone["deviceTypeIdentifier"], runtime)
+                  break
+          else:
+              raise SystemExit("No available iPhone Simulator device and runtime found")
+          PY
+          )
+          EOF
+          udid=$(xcrun simctl create Ezra-iPhone-smoke "$device_type" "$runtime")
+          echo "IOS_UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+
+      - name: Verify iOS UI test scheme
+        run: |
+          if [[ -d platforms/ios/App.xcworkspace ]]; then
+            echo "IOS_XCODE_CONTAINER=workspace" >> "$GITHUB_ENV"
+            xcode_container_args=(-workspace "platforms/ios/App.xcworkspace")
+          elif [[ -d platforms/ios/App.xcodeproj ]]; then
+            echo "IOS_XCODE_CONTAINER=project" >> "$GITHUB_ENV"
+            xcode_container_args=(-project "platforms/ios/App.xcodeproj")
+          else
+            echo "Neither App.xcworkspace nor App.xcodeproj exists under platforms/ios."
+            exit 1
+          fi
+          schemes=$(xcodebuild -list "${xcode_container_args[@]}")
+          printf '%s\n' "$schemes"
+          if ! printf '%s\n' "$schemes" | sed -n '/Schemes:/,$p' | grep -Eq '^[[:space:]]+EzraSmokeUITests[[:space:]]*$'; then
+            echo "EzraSmokeUITests is missing from the generated Xcode schemes."
+            exit 1
+          fi
+
+      - name: Run iOS UI tests
+        run: |
+          set -o pipefail
+          mkdir -p smoke-test-output
+          derived_data="$RUNNER_TEMP/ezra-ios-derived-data-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          if [[ "$IOS_XCODE_CONTAINER" == workspace ]]; then
+            xcode_container_args=(-workspace platforms/ios/App.xcworkspace)
+          elif [[ "$IOS_XCODE_CONTAINER" == project ]]; then
+            xcode_container_args=(-project platforms/ios/App.xcodeproj)
+          else
+            echo "Unexpected Xcode container type: $IOS_XCODE_CONTAINER"
+            exit 1
+          fi
+          xcodebuild test \
+            "${xcode_container_args[@]}" \
+            -scheme EzraSmokeUITests \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=$IOS_UDID" \
+            -derivedDataPath "$derived_data" \
+            -resultBundlePath "smoke-test-output/ios-ui-tests-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.xcresult" \
+            -parallel-testing-enabled NO \
+            -only-testing:EzraSmokeUITests/EzraSmokeUITests 2>&1 | tee smoke-test-output/ios-smoke.log
+          node tests/smoke-contract.js ios smoke-test-output/ios-smoke.log
+
+      - name: Export test screenshot
+        if: always()
+        run: |
+          mkdir -p smoke-test-output
+          rm -f smoke-test-output/screenshot.png
+          result_bundle="smoke-test-output/ios-ui-tests-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.xcresult"
+          attachments=$(mktemp -d "${RUNNER_TEMP}/ezra-ios-attachments.XXXXXX")
+          trap 'rm -rf "$attachments"' EXIT
+          if [[ -d "$result_bundle" ]] && \
+              xcrun xcresulttool export attachments --path "$result_bundle" --output-path "$attachments" && \
+              node tests/ios/select-smoke-screenshot.js "$attachments" smoke-test-output/screenshot.png; then
+            echo "Exported XCTest screenshot."
+          elif [[ -n "${IOS_UDID:-}" ]]; then
+            echo "XCTest screenshot unavailable; capturing the current Simulator screen."
+            xcrun simctl io "$IOS_UDID" screenshot smoke-test-output/screenshot.png || true
+          else
+            echo "No XCTest screenshot or Simulator available."
+          fi
+
+      - name: Remove smoke-test simulator
+        if: always()
+        run: |
+          if [[ -n "${IOS_UDID:-}" ]]; then
+            xcrun simctl shutdown "$IOS_UDID" || true
+            xcrun simctl delete "$IOS_UDID" || true
+          fi
+          rm -rf "$RUNNER_TEMP/ezra-ios-derived-data-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+
+      - name: Upload screenshot
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          path: smoke-test-output/screenshot.png
+          archive: false
+          if-no-files-found: ignore
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: smoke-test-output
+          path: |
+            smoke-test-output
+            !smoke-test-output/screenshot.png
+          if-no-files-found: ignore

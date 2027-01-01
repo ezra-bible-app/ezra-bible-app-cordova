@@ -46,7 +46,8 @@ module.exports = async function (context) {
       'dist',
       'images',
       'lib',
-      'index.html'
+      'index.html',
+      'feature_flags.js'
     ];
 
     const nodejsProjectSources = [

@@ -5,7 +5,11 @@
   "description": "Ezra Bible App is a Bible study tool focussing on topical study based on keywords/tags.",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "screenshot:android": "node scripts/android/screenshot.js",
+    "screenshot:android-set": "node scripts/android/screenshot-set.js",
+    "screenshot:ios": "node scripts/ios/screenshot.js",
+    "screenshot:ios-set": "node scripts/ios/screenshot-set.js"
   },
   "author": "Tobias Klein",
   "license": "GPL-2.0+",

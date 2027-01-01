@@ -21,3 +21,8 @@ release-signing.properties
 *.keystore.*
 
 package-lock.json
+sourcemaps/
+
+smoke-test-output/
+
+screenshots/

@@ -3,8 +3,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const fixPluginHooks = require('../fix_ios_plugin_compatibility');
-const fixGeneratedPlugins = require('../fix_ios_generated_plugins');
+const fixPluginHooks = require('../../../hooks/fix_ios_plugin_compatibility');
+const fixGeneratedPlugins = require('../../../hooks/fix_ios_generated_plugins');
 
 function fixture(t) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cordova-ios-plugins-'));
@@ -29,7 +29,7 @@ function fixture(t) {
     fs.writeFileSync(path.join(nodePluginHooks, 'after-plugin-install.js'),
         'export GYP_DEFINES="OS=ios"\nexport npm_config_nodedir="$TEMP_BUILD_DIR/headers"\n');
     fs.mkdirSync(path.join(pluginHooks, 'lib', 'ios'), { recursive: true });
-    const dependencies = path.join(__dirname, '..', '..', 'node_modules');
+    const dependencies = path.join(__dirname, '..', '..', '..', 'node_modules');
     fs.copyFileSync(path.join(dependencies, 'cordova-plugin-deeplinks', 'package.json'),
         path.join(root, 'plugins', 'cordova-plugin-deeplinks', 'package.json'));
     fs.writeFileSync(path.join(nodePlugin, 'NodeJSRunner.hh'), 'upstream source');

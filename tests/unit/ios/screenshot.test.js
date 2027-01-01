@@ -1,0 +1,81 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const {
+    parseOptions, parseRenderedChapter, parseBookTitle, buildSeedSql, addSelectedVerseClasses,
+    hasSelectedVerseClass, getPngDimensions
+} = require('../../../scripts/ios/screenshot');
+
+const locales = ['en', 'de'];
+const args = ['--passage', 'John.3', '--tags', 'Love,Salvation',
+    '--assign', 'Love:John.3.16;Salvation:John.3.16,John.3.17'];
+
+test('parses passage, tags and assignments', () => {
+    const options = parseOptions(args, locales);
+    assert.deepEqual(options.tags, ['Love', 'Salvation']);
+    assert.deepEqual(options.assignments, [
+        { tag: 'Love', verse: 16 }, { tag: 'Salvation', verse: 16 }, { tag: 'Salvation', verse: 17 }
+    ]);
+    assert.equal(options.scrollTo, 16);
+    assert.equal(options.redLetters, true);
+    assert.equal(parseOptions([...args, '--no-red-letters'], locales).redLetters, false);
+    assert.equal(options.orientation, 'portrait');
+    assert.equal(parseOptions([...args, '--device', 'iPad Pro 13-inch (M5)'], locales).orientation, 'landscape');
+    assert.equal(parseOptions([...args, '--device', 'iPad Pro 13-inch (M5)', '--orientation', 'portrait'], locales).orientation, 'portrait');
+});
+
+test('rejects invalid options', () => {
+    const invalid = [
+        [],
+        ['--passage', 'John'],
+        ['--passage', 'John.3', '--assign', 'Love:John.4.1'],
+        ['--passage', 'John.3', '--tags', 'Love', '--assign', 'Hope:John.3.1'],
+        ['--passage', 'John.3', '--locale', 'xx'],
+        ['--passage', 'John.3', '--translation', 'KJV; rm'],
+        ['--passage', 'John.3', '--theme', 'blue'],
+        ['--passage', 'John.3', '--orientation', 'diagonal']
+    ];
+    for (const argv of invalid) assert.throws(() => parseOptions(argv, locales), Error, argv.join(' '));
+});
+
+test('reads verses and book titles from the app cache', () => {
+    const html = '<div class="verse-box" abs-verse-nr="91" verse-bible-book-short="John">' +
+        '<a class="nav" name="verse-list-tabs-1-1 John 3:16"></a>' +
+        '<div class="verse-reference-content">3,16</div></div>';
+    assert.deepEqual(parseRenderedChapter(html, 'John', 3), [{ verse: 16, absolute: 91, label: '3,16', anchor: 'verse-list-tabs-1-1 John 3:16' }]);
+    assert.deepEqual(parseBookTitle('<a href="John" book-name="John">Johannes</a>', 'John'),
+        { title: 'Johannes', reference: 'John' });
+});
+
+test('adds selection classes to cached verse HTML', () => {
+    const html = '<div class="verse-box verse-nr-91"><div class="verse-text-container"></div></div>';
+    assert.match(addSelectedVerseClasses(html, 91), /class="verse-text-container ui-selected ui-selectee"/);
+
+    const selectableHtml = '<div class="verse-box verse-nr-91"><div class="verse-text-container ui-selectee"></div></div>';
+    assert.match(addSelectedVerseClasses(selectableHtml, 91), /class="verse-text-container ui-selectee ui-selected"/);
+});
+
+test('detects selection only in the requested cached verse', () => {
+    const html = '<div class="verse-box verse-nr-91"><div class="verse-text-container ui-selected"></div></div>' +
+        '<div class="verse-box verse-nr-92"><div class="verse-text-container"></div></div>';
+    assert.equal(hasSelectedVerseClass(html, 91), true);
+    assert.equal(hasSelectedVerseClass(html, 92), false);
+});
+
+test('reads the captured PNG orientation from its dimensions', () => {
+    const png = Buffer.alloc(24);
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).copy(png);
+    png.writeUInt32BE(2752, 16);
+    png.writeUInt32BE(2064, 20);
+    assert.deepEqual(getPngDimensions(png), { width: 2752, height: 2064 });
+    assert.throws(() => getPngDimensions(Buffer.alloc(24)), /not a valid PNG/);
+});
+
+test('escapes tag titles and shares one reference per verse', () => {
+    const passage = { book: 'John', chapter: 3 };
+    const sql = buildSeedSql(passage, ["God's love", 'Salvation'],
+        [{ tag: "God's love", verse: 16 }, { tag: 'Salvation', verse: 16 }],
+        [{ verse: 16, absolute: 91 }]);
+    assert.match(sql, /'God''s love'/);
+    assert.equal(sql.match(/INSERT INTO VerseReferences/g).length, 1);
+    assert.throws(() => buildSeedSql(passage, ['Love'], [{ tag: 'Love', verse: 99 }], []), /does not exist/);
+});
