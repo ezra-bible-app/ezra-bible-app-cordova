@@ -67,7 +67,7 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: "8.12"
+          gradle-version: "8.14.9"
 
       - name: Install apt dependencies
         run: sudo apt-get update && sudo apt-get install -y libcurl4-gnutls-dev subversion

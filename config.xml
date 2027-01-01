@@ -58,6 +58,7 @@
         <preference name="AndroidWindowSplashScreenIconBackgroundColor" value="#FFFFFF" />
         <preference name="AndroidWindowSplashScreenAnimatedIcon" value="ezra-bible-app/icons/ezra-android-launch.png" />
         <preference name="AndroidInsecureFileModeEnabled" value="true" />
+        <preference name="GradleVersion" value="8.14.9" />
         <preference name="android-targetSdkVersion" value="36" />
         <preference name="android-compileSdkVersion" value="36" />
     </platform>
