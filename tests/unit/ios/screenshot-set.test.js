@@ -14,7 +14,7 @@ test('the tracked screenshot set is valid', () => {
     for (const { args } of runs) parseOptions(args, ['en']);
     assert.equal(new Set(runs.map(run => run.output)).size, runs.length);
     assert.equal(runs.filter(run => run.args.includes('--reset')).length, set.devices.length);
-    assert.equal(runs.filter(run => !run.args.includes('--skip-build')).length, set.devices.length);
+    assert.equal(runs.filter(run => !run.args.includes('--skip-build')).length, 1);
     for (const run of runs) {
         const options = parseOptions(run.args, ['en']);
         assert.equal(options.orientation, run.args[run.args.indexOf('--device') + 1].startsWith('iPad') ? 'landscape' : 'portrait');

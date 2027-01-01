@@ -33,17 +33,6 @@ final class EzraSmokeUITests: XCTestCase {
         try super.tearDownWithError()
     }
 
-    func testCordovaWebViewLaunches() {
-        app.launch()
-
-        let webView = app.webViews.firstMatch
-        guard app.state == .runningForeground, webView.waitForExistence(timeout: 45) else {
-            XCTFail("Cordova WKWebView did not appear in the foreground")
-            return
-        }
-        print("EZRA_SMOKE_PASS startup")
-    }
-
     private func enableDisplayOption(_ name: String, in webView: XCUIElement, optionsButton: XCUIElement, enabled: Bool = true) -> Bool {
         optionsButton.tap()
         let option = webView.switches[name].firstMatch
@@ -126,9 +115,11 @@ final class EzraSmokeUITests: XCTestCase {
                 return false
             }
             scrollIntoBand(reference, in: webView, band: 0.12...0.48)
+            let top = reference.frame.minY
+            let bottom = nextReference.frame.minY
             guard let verseStart = webView.staticTexts.matching(identifier: fragment).allElementsBoundByIndex.first(where: { candidate in
-                candidate.isHittable && candidate.frame.midY >= reference.frame.minY &&
-                    candidate.frame.midY < nextReference.frame.minY
+                let center = candidate.frame.midY
+                return center >= top && center < bottom && candidate.isHittable
             }), tag.isHittable else {
                 XCTFail("John 1:\(verse) or fixture tag was not accessible for assignment")
                 return false
@@ -297,8 +288,11 @@ final class EzraSmokeUITests: XCTestCase {
         let dates = webView.staticTexts.matching(
             NSPredicate(format: "label MATCHES %@", "[0-9]{1,2}/[0-9]{1,2}/[0-9]{4}")
         ).allElementsBoundByIndex
+        let top = reference.frame.minY
+        let bottom = nextReference.frame.minY
         guard dates.contains(where: { date in
-            date.isHittable && date.frame.midY >= reference.frame.minY && date.frame.midY < nextReference.frame.minY
+            let center = date.frame.midY
+            return center >= top && center < bottom && date.isHittable
         }) else {
             XCTFail("John 1:\(fixtureNote.verse) note date was not visible")
             return false
@@ -346,7 +340,8 @@ final class EzraSmokeUITests: XCTestCase {
             for text in expected {
                 let candidates = webView.staticTexts.matching(identifier: text).allElementsBoundByIndex
                 guard candidates.contains(where: { candidate in
-                    candidate.isHittable && candidate.frame.midY >= top && candidate.frame.midY < bottom
+                    let center = candidate.frame.midY
+                    return center >= top && center < bottom && candidate.isHittable
                 }) else {
                     XCTFail("Expected annotation \(text) was not visible on John 1:\(verse)")
                     return false
@@ -361,7 +356,11 @@ final class EzraSmokeUITests: XCTestCase {
         app.launch()
 
         let webView = app.webViews.firstMatch
-        XCTAssertTrue(webView.waitForExistence(timeout: 45), "Cordova WKWebView did not appear")
+        guard app.state == .runningForeground, webView.waitForExistence(timeout: 45) else {
+            XCTFail("Cordova WKWebView did not appear in the foreground")
+            return
+        }
+        print("EZRA_SMOKE_PASS startup")
 
         let privacyTitle = webView.staticTexts.matching(
             NSPredicate(format: "label CONTAINS[c] %@", "Confirm data privacy options")

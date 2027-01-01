@@ -15,6 +15,9 @@ test('workflow cleans up only the current run screenshot Simulators', t => {
     const otherId = 'CCCCCCCC-CCCC-CCCC-CCCC-CCCCCCCCCCCC';
     const derivedData = path.join(directory, 'smoke-test-output/screenshots/derived-data');
     for (const id of [runId, localId, otherId]) fs.mkdirSync(path.join(derivedData, id), { recursive: true });
+    for (const name of ['set-ci-42-1-abcd', 'set-ci-43-1-abcd', 'set-local-abcd']) {
+        fs.mkdirSync(path.join(derivedData, name), { recursive: true });
+    }
     fs.writeFileSync(path.join(bin, 'xcrun'), `#!/usr/bin/env node
 const fs = require('fs');
 const args = process.argv.slice(2);
@@ -45,4 +48,7 @@ if (args[1] === 'list') {
     assert.equal(fs.existsSync(path.join(derivedData, runId)), false);
     assert.equal(fs.existsSync(path.join(derivedData, localId)), true);
     assert.equal(fs.existsSync(path.join(derivedData, otherId)), true);
+    assert.equal(fs.existsSync(path.join(derivedData, 'set-ci-42-1-abcd')), false);
+    assert.equal(fs.existsSync(path.join(derivedData, 'set-ci-43-1-abcd')), true);
+    assert.equal(fs.existsSync(path.join(derivedData, 'set-local-abcd')), true);
 });

@@ -8,6 +8,7 @@ const { screenshotSetForPlatform, resolveScreenshot } = require('../shared/scree
 
 const ROOT = path.resolve(__dirname, '../..');
 const OUTPUT = path.join(ROOT, 'screenshots');
+let sharedDerivedData;
 
 function shutdownScreenshotSetSimulators() {
     const result = spawnSync('xcrun', ['simctl', 'list', '-j', 'devices'], { encoding: 'utf8' });
@@ -25,6 +26,7 @@ function shutdownScreenshotSetSimulators() {
 function handleScreenshotSetInterrupt(signal) {
     console.log('\nCtrl+C interrupted the screenshot set; shutting down running Ezra screenshot Simulators ...');
     shutdownScreenshotSetSimulators();
+    if (sharedDerivedData) fs.rmSync(sharedDerivedData, { recursive: true, force: true });
     process.exit(signal === 'SIGTERM' ? 143 : 130);
 }
 
@@ -64,10 +66,9 @@ function planRuns(set, { fresh = false, outputDirectory = OUTPUT, timestamp = fo
                     if (shot.redLetters === true) args.push('--red-letters');
                     else if (shot.redLetters === false) args.push('--no-red-letters');
                     if (shot.tagPanel) args.push('--tag-panel');
-                    // Each Simulator has its own build, shared by all its screenshots.
                     const simulator = `${device}/${translation}`;
-                    if (built.has(simulator)) args.push('--skip-build');
-                    else if (fresh) args.push('--reset');
+                    if (runs.length) args.push('--skip-build');
+                    if (!built.has(simulator) && fresh) args.push('--reset');
                     built.add(simulator);
                     runs.push({ args, output });
                 }
@@ -96,28 +97,43 @@ function main(argv) {
 
     const failed = [];
     const broken = new Set();
-    let setInterrupted = false;
-    for (const [index, { args, output }] of runs.entries()) {
-        if (setInterrupted) break;
-        const name = path.relative(runDirectory, output);
-        console.log(`\n[${index + 1}/${runs.length}] ${name}`);
-        const simulator = `${args[1]}/${args[5]}`;
-        // Sending Ctrl+C is handled by the parent and child; neither may start another variant.
-        if (broken.has(simulator)) {
-            failed.push(name);
-            continue;
+    let interruptedSignal;
+    let buildReady = false;
+    const derivedDataRoot = path.join(ROOT, 'smoke-test-output', 'screenshots', 'derived-data');
+    screenshotSimulatorPrefix();
+    const namespace = process.env.EZRA_SCREENSHOT_NAMESPACE || 'local';
+    fs.mkdirSync(derivedDataRoot, { recursive: true });
+    sharedDerivedData = fs.mkdtempSync(path.join(derivedDataRoot, `set-${namespace}-`));
+    try {
+        for (const [index, { args, output }] of runs.entries()) {
+            const name = path.relative(runDirectory, output);
+            console.log(`\n[${index + 1}/${runs.length}] ${name}`);
+            const simulator = `${args[1]}/${args[5]}`;
+            if (broken.has(simulator)) {
+                failed.push(name);
+                continue;
+            }
+            const runArgs = buildReady ? args : args.filter(arg => arg !== '--skip-build');
+            const child = spawnSync(process.execPath, [path.join(__dirname, 'screenshot.js'), ...runArgs], {
+                stdio: 'inherit', env: { ...process.env, EZRA_SCREENSHOT_DERIVED_DATA: sharedDerivedData }
+            });
+            if (child.signal) {
+                interruptedSignal = child.signal;
+                shutdownScreenshotSetSimulators();
+                break;
+            }
+            if (child.status !== 0) {
+                if (!buildReady) broken.add(simulator);
+                failed.push(name);
+            } else {
+                buildReady = true;
+            }
         }
-        const child = spawnSync(process.execPath, [path.join(__dirname, 'screenshot.js'), ...args], { stdio: 'inherit' });
-        if (child.signal) {
-            setInterrupted = true;
-            shutdownScreenshotSetSimulators();
-            process.exit(child.signal === 'SIGTERM' ? 143 : 130);
-        }
-        if (child.status !== 0) {
-            if (!args.includes('--skip-build')) broken.add(simulator);
-            failed.push(name);
-        }
+    } finally {
+        fs.rmSync(sharedDerivedData, { recursive: true, force: true });
+        sharedDerivedData = undefined;
     }
+    if (interruptedSignal) process.exit(interruptedSignal === 'SIGTERM' ? 143 : 130);
     console.log(`\n${runs.length - failed.length} of ${runs.length} screenshots written to ${runDirectory}`);
     if (failed.length) {
         console.error(`Failed:\n  ${failed.join('\n  ')}`);

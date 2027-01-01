@@ -166,6 +166,10 @@ function writeJson(file, value) {
     fs.writeFileSync(file, JSON.stringify(value, null, '\t'));
 }
 
+function screenshotLogDirectory(output) {
+    return path.join(path.dirname(output), `${path.parse(output).name}-logs`);
+}
+
 function findOrCreateSimulator(options) {
     const { devicetypes, runtimes } = JSON.parse(simctl('list', '-j', 'devicetypes', 'runtimes'));
     const type = devicetypes.find(candidate => candidate.name === options.device);
@@ -455,8 +459,9 @@ async function main(argv) {
     const context = {
         ...simulator,
         // Not in the temp folder: Xcode's product symlinks break below /private.
-        derivedData: path.join(ROOT, 'smoke-test-output', 'screenshots', 'derived-data', simulator.udid),
-        logDirectory: path.dirname(options.output),
+        derivedData: process.env.EZRA_SCREENSHOT_DERIVED_DATA ||
+            path.join(ROOT, 'smoke-test-output', 'screenshots', 'derived-data', simulator.udid),
+        logDirectory: screenshotLogDirectory(options.output),
         workDirectory: fs.mkdtempSync(path.join(os.tmpdir(), 'ezra-screenshot-'))
     };
     fs.mkdirSync(context.logDirectory, { recursive: true });
@@ -490,5 +495,5 @@ if (require.main === module) {
 
 module.exports = {
     parseOptions, parseRenderedChapter, parseBookTitle, buildSeedSql, addSelectedVerseClasses,
-    hasSelectedVerseClass, getPngDimensions, screenshotSimulatorPrefix
+    hasSelectedVerseClass, getPngDimensions, screenshotSimulatorPrefix, screenshotLogDirectory
 };

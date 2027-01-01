@@ -211,6 +211,11 @@ jobs:
                   subprocess.run(['xcrun', 'simctl', 'delete', udid], check=True)
                   if (derived_data / udid).exists():
                       shutil.rmtree(derived_data / udid)
+          if derived_data.exists():
+              build_prefix = f"set-{os.environ['EZRA_SCREENSHOT_NAMESPACE']}-"
+              for build in derived_data.iterdir():
+                  if build.name.startswith(build_prefix) and build.is_dir() and not build.is_symlink():
+                      shutil.rmtree(build)
           PY
 
       - name: Upload smoke test screenshot

@@ -2,12 +2,18 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const {
     parseOptions, parseRenderedChapter, parseBookTitle, buildSeedSql, addSelectedVerseClasses,
-    hasSelectedVerseClass, getPngDimensions, screenshotSimulatorPrefix
+    hasSelectedVerseClass, getPngDimensions, screenshotSimulatorPrefix, screenshotLogDirectory
 } = require('../../../scripts/ios/screenshot');
 
 const locales = ['en', 'de'];
 const args = ['--passage', 'John.3', '--tags', 'Love,Salvation',
     '--assign', 'Love:John.3.16;Salvation:John.3.16,John.3.17'];
+
+test('keeps logs for each screenshot separate', () => {
+    assert.equal(screenshotLogDirectory('/tmp/screens/phone-light.png'), '/tmp/screens/phone-light-logs');
+    assert.notEqual(screenshotLogDirectory('/tmp/screens/phone-light.png'),
+        screenshotLogDirectory('/tmp/screens/phone-dark.png'));
+});
 
 test('isolates CI Simulator names without changing local names', () => {
     assert.equal(screenshotSimulatorPrefix(''), 'Ezra screenshots ');
