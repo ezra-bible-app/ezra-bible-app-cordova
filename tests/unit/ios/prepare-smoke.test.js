@@ -26,6 +26,16 @@ test('iOS workflow caches and preseeds KJV smoke state', () => {
     assert.match(workflow, /ezra-smoke-kjv/);
 });
 
+test('buildSmokeChapterHtml includes fixture tags and notes', () => {
+    const { buildSmokeChapterHtml } = require('../../../scripts/ios/prepare-smoke');
+    const html = buildSmokeChapterHtml();
+    assert.match(html, /Smoke test: Word/);
+    assert.match(html, /Smoke test: Life/);
+    assert.match(html, /Smoke test: Light/);
+    assert.match(html, /Smoke test note on John 1:1/);
+    assert.match(html, /Smoke test note on John 1:3/);
+});
+
 test('buildSmokeSeedSql clears stale annotation data', () => {
     const sql = buildSmokeSeedSql();
     for (const table of ['VerseTags', 'TagGroupMembers', 'Notes', 'VerseReferences', 'Tags']) {

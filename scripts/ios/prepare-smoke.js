@@ -108,10 +108,21 @@ function buildSmokeChapterHtml() {
         2: 'The same was in the beginning with God.',
         3: 'All things were made by him; and without him was not any thing made that was made.'
     };
+    const verseTags = {
+        1: ['Smoke test: Word'],
+        2: ['Smoke test: Word', 'Smoke test: Life'],
+        3: ['Smoke test: Life', 'Smoke test: Light']
+    };
+    const verseNotes = {
+        1: 'Smoke test note on John 1:1',
+        3: 'Smoke test note on John 1:3'
+    };
     let html = '';
     for (let verse = 1; verse <= 51; verse++) {
         const text = verseText[verse] || `Verse ${verse}`;
-        html += `<div class="verse-box verse-nr-${verse}" abs-verse-nr="${verse}" verse-bible-book-short="John"><a class="nav" name="verse-list-tabs-1 John 1:${verse}"></a><div class="verse-reference"><div class="verse-reference-content">1:${verse}</div></div><div class="verse-content"><div class="verse-text-and-tags"><div class="tag-box"></div><div class="verse-text-container"><div class="verse-text first-bible-text">${text}</div></div></div></div></div>`;
+        const tags = (verseTags[verse] || []).map(title => `<div class="tag"><span>${title}</span></div>`).join('');
+        const note = verseNotes[verse] ? `<div class="verse-notes"><div class="verse-notes-text">${verseNotes[verse]}</div></div>` : '';
+        html += `<div class="verse-box verse-nr-${verse}" abs-verse-nr="${verse}" verse-bible-book-short="John"><a class="nav" name="verse-list-tabs-1 John 1:${verse}"></a><div class="verse-reference"><div class="verse-reference-content">1:${verse}</div></div><div class="verse-content"><div class="verse-text-and-tags"><div class="tag-box">${tags}</div><div class="verse-text-container"><div class="verse-text first-bible-text">${text}</div></div>${note}</div></div></div>`;
     }
     return html;
 }

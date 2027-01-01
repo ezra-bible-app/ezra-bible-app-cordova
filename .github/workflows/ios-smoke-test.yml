@@ -46,6 +46,7 @@ jobs:
       - name: Install Cordova and app dependencies
         run: |
           npm install -g cordova@13.0.0
+          npm install --ignore-scripts --no-package-lock --no-audit --no-fund
           npm --prefix ezra-bible-app install
 
       - name: Prepare iOS platform
@@ -142,28 +143,11 @@ jobs:
             exit 1
           fi
 
-      - name: Run iOS UI tests
+      - name: Run iOS Appium smoke test
         run: |
           set -o pipefail
           mkdir -p smoke-test-output
-          derived_data="$RUNNER_TEMP/ezra-ios-derived-data-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          if [[ "$IOS_XCODE_CONTAINER" == workspace ]]; then
-            xcode_container_args=(-workspace platforms/ios/App.xcworkspace)
-          elif [[ "$IOS_XCODE_CONTAINER" == project ]]; then
-            xcode_container_args=(-project platforms/ios/App.xcodeproj)
-          else
-            echo "Unexpected Xcode container type: $IOS_XCODE_CONTAINER"
-            exit 1
-          fi
-          xcodebuild test \
-            "${xcode_container_args[@]}" \
-            -scheme EzraSmokeUITests \
-            -configuration Debug \
-            -destination "platform=iOS Simulator,id=$IOS_UDID" \
-            -derivedDataPath "$derived_data" \
-            -resultBundlePath "smoke-test-output/ios-ui-tests-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.xcresult" \
-            -parallel-testing-enabled NO \
-            -only-testing:EzraSmokeUITests/EzraSmokeUITests 2>&1 | tee smoke-test-output/ios-smoke.log
+          npm run smoke:ios:appium -- --udid "$IOS_UDID" --app "$IOS_APP" 2>&1 | tee smoke-test-output/ios-smoke.log
           node tests/smoke-contract.js ios smoke-test-output/ios-smoke.log
 
       - name: Generate iOS screenshot set
