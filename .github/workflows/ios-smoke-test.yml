@@ -49,11 +49,13 @@ jobs:
           npm install --ignore-scripts --no-package-lock --no-audit --no-fund
           mkdir -p "${RUNNER_TEMP}/ezra-appium"
           cd "${RUNNER_TEMP}/ezra-appium"
+          export APPIUM_HOME="$PWD"
           npm init -y >/dev/null
           npm install --ignore-scripts --no-audit --no-fund appium@3.1.2 appium-xcuitest-driver@10.18.1
           test -f node_modules/yaml/dist/doc/directives.js
           test -f node_modules/appium/build/lib/main.js
           test -f node_modules/appium-xcuitest-driver/package.json
+          node -e 'const path = require("node:path"); const driver = path.dirname(require.resolve("appium-xcuitest-driver/package.json")); const wda = path.dirname(require.resolve("appium-webdriveragent/package.json", { paths: [driver] })); require("node:fs").accessSync(path.join(wda, "PrivateHeaders/XCTest/_XCTestSuiteImplementation.h")); console.log(`WDA headers present: ${wda}`);'
           npx appium --version
           npx appium driver list --installed
           cd "$GITHUB_WORKSPACE"
@@ -156,7 +158,6 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p smoke-test-output
-          EZRA_APPIUM_HOME="${RUNNER_TEMP}/ezra-appium" "${RUNNER_TEMP}/ezra-appium/node_modules/.bin/appium" driver list --installed
           EZRA_APPIUM_HOME="${RUNNER_TEMP}/ezra-appium" npm run smoke:ios:appium -- --udid "$IOS_UDID" --app "$IOS_APP" 2>&1 | tee smoke-test-output/ios-smoke.log
           node tests/smoke-contract.js ios smoke-test-output/ios-smoke.log
 

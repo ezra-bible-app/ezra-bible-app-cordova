@@ -95,6 +95,12 @@ on macOS.
 
 ### iOS UI and backend tests
 
+- The Appium smoke runner must set `APPIUM_HOME` and its working directory to
+  the dedicated Appium package, or Appium can discover a different driver in
+  the Cordova workspace. A WDA connection refusal can conceal an Xcode build
+  failure; check `smoke-test-output/appium.log` for code 65 and Xcode output.
+  An incomplete `appium-webdriveragent` installation was observed without
+  `PrivateHeaders/XCTest`, causing the WDA build to fail.
 - Select the Xcode container dynamically: prefer
   `platforms/ios/App.xcworkspace` when it exists, otherwise use
   `platforms/ios/App.xcodeproj`. Use the same selection for `xcodebuild -list`,

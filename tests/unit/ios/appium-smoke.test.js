@@ -53,8 +53,17 @@ test('iOS workflow uses lockless install and verifies Appium packages', () => {
     assert.match(workflow, /yaml\/dist\/doc\/directives\.js/);
     assert.match(workflow, /ezra-appium/);
     assert.match(workflow, /EZRA_APPIUM_HOME/);
-    assert.match(workflow, /node_modules\/\.bin\/appium.*driver list --installed/);
+    assert.match(workflow, /export APPIUM_HOME="\$PWD"/);
+    assert.match(workflow, /npx appium driver list --installed/);
+    assert.match(workflow, /PrivateHeaders\/XCTest\/_XCTestSuiteImplementation\.h/);
     assert.match(workflow, /appium-xcuitest-driver\/package\.json/);
+});
+
+test('Appium server uses the dedicated home for driver discovery', () => {
+    const root = path.resolve(__dirname, '../../..');
+    const runner = fs.readFileSync(path.join(root, 'tests/ios/appium-smoke.js'), 'utf8');
+    assert.match(runner, /cwd:\s*appiumHome/);
+    assert.match(runner, /APPIUM_HOME:\s*appiumHome/);
 });
 
 test('iOS workflow and package configure Appium smoke runner', () => {

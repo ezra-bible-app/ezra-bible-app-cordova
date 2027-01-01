@@ -74,14 +74,14 @@ async function run(argv) {
     const log = fs.openSync(path.join(ROOT, 'smoke-test-output/appium.log'), 'a');
     const appium = spawn(process.execPath, [path.join(appiumHome, 'node_modules/appium/build/lib/main.js'),
         'server', '--address', '127.0.0.1', '--port', String(port), '--base-path', '/'],
-        { cwd: ROOT, stdio: ['ignore', log, log] });
+        { cwd: appiumHome, env: { ...process.env, APPIUM_HOME: appiumHome }, stdio: ['ignore', log, log] });
 
     let driver;
     try {
         await waitForServer(port, 120000, appium, path.join(ROOT, 'smoke-test-output/appium.log'));
         driver = await remote({
             protocol: 'http', hostname: '127.0.0.1', port, path: '/', logLevel: 'error',
-            connectionRetryTimeout: 240000, connectionRetryCount: 3,
+            connectionRetryTimeout: 360000, connectionRetryCount: 0,
             capabilities: {
                 platformName: 'iOS',
                 'appium:automationName': 'XCUITest',
@@ -90,6 +90,9 @@ async function run(argv) {
                 'appium:bundleId': BUNDLE_ID,
                 'appium:noReset': true,
                 'appium:fullReset': false,
+                'appium:showXcodeLog': true,
+                'appium:wdaLaunchTimeout': 240000,
+                'appium:wdaStartupRetries': 1,
                 'appium:newCommandTimeout': 3600,
                 'appium:autoDismissAlerts': false,
                 'appium:autoAcceptAlerts': false,
