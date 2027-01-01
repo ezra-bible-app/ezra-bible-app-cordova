@@ -23,10 +23,11 @@ node tests/smoke-contract.js ios smoke-test-output/ios-smoke.log --strict-parity
 Use a disposable emulator or Simulator: these tests change privacy settings and
 app data. The platform runners inspect the app differently:
 
-- Android's existing smoke test uses Chrome DevTools Protocol and backend IPC.
-  A separate Appium UiAutomator2 pass checks the resulting chapter, tags and
-  notes before and after relaunch. It uses a disposable emulator and downloads a
-  compatible Chromedriver when needed.
+- Android uses Chrome DevTools Protocol and backend IPC for setup, privacy and
+  persistence checks. Appium UiAutomator2 checks the chapter, tags and notes
+  before and after relaunch. Both outputs are combined for contract verification.
+  The test uses a disposable emulator and downloads a compatible Chromedriver
+  when needed.
 - iOS uses Appium XCUITest WebView element queries and checks persisted privacy
   settings and seeded KJV module files. The screenshot workflow remains XCTest.
 
@@ -41,20 +42,20 @@ adb pull /sdcard/window.xml smoke-test-output/android-window.xml
 
 The dump reflects the Android accessibility hierarchy, not the WebView DOM;
 HTML elements may be absent or grouped differently depending on their
-accessibility semantics. The Android smoke runner uses UI Automator only to
-identify a launcher ANR dialog, not to inspect app controls. Identical scenario
-outcomes therefore do not imply identical execution paths.
+accessibility semantics. The CDP setup runner uses UI Automator only to identify
+a launcher ANR dialog; the Appium runner uses UiAutomator2 to reach the WebView.
+Identical scenario outcomes therefore do not imply identical execution paths.
 
 On startup, the Android runner retries once if logcat confirms Android killed
 the app because the Google Play Services font provider died. Other failures
 are not retried, and the normal startup and persistence assertions still apply.
 
-For the additional Android Appium pass, first run the existing Android smoke test
-on a disposable emulator. Set `EZRA_APPIUM_HOME` to an isolated npm package
-containing Appium 3.1.2, UiAutomator2 5.0.7 and WebdriverIO 9.24.0, then run
-`npm run smoke:android:appium`. Set `ANDROID_SERIAL` when multiple emulators are
-running. This pass retains the existing app data and requires network access if
-it needs to download a compatible Chromedriver.
+For local Android contract verification, set `EZRA_APPIUM_HOME` to an isolated npm
+package containing Appium 3.1.2, UiAutomator2 5.0.7 and WebdriverIO 9.24.0.
+Run the backend setup and Appium pass in sequence, appending their output to the
+same log before running the contract verifier. Set `ANDROID_SERIAL` when multiple
+emulators are running. The Appium pass retains the fixture data and requires
+network access if it needs to download a compatible Chromedriver.
 
 Run the host-side checks with `node --test tests/unit/*/*.test.js`.
 They do not replace device or Simulator runs.

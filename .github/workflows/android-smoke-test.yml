@@ -114,8 +114,8 @@ jobs:
           script: |
             mkdir -p smoke-test-output
             bash -o pipefail -c 'node tests/android/smoke-test.js 2>&1 | tee smoke-test-output/android-smoke.log'
+            bash -o pipefail -c 'npm run smoke:android:appium 2>&1 | tee -a smoke-test-output/android-smoke.log'
             node tests/smoke-contract.js android smoke-test-output/android-smoke.log
-            npm run smoke:android:appium
             npm run screenshot:android-set
 
       # Not zipped, so that it can be viewed directly. The artifact is named after

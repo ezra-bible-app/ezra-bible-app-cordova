@@ -2,8 +2,8 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const vm = require('node:vm');
 const {
-  checkTagsAndNotes, showTagsAndNotes, dismissLauncherAnr, checkPrivacyAfterRelaunch, checkChapter,
-  checkAnnotationsAfterRelaunch, wasKilledByFontProvider, startAppWithFontProviderRetry
+  checkTagsAndNotes, showTagsAndNotes, dismissLauncherAnr, checkPrivacyAfterRelaunch, loadChapter,
+  wasKilledByFontProvider, startAppWithFontProviderRetry
 } = require('../../android/smoke-test.js');
 const { chapterFixture, annotationsFixture } = require('../../scenarios.json');
 
@@ -51,21 +51,14 @@ test('reports failure to read logs without losing the startup error', async () =
   result => result.cause === error && /could not inspect Android log.*adb failed/.test(result.message));
 });
 
-test('loads and verifies the chapter defined in the shared fixture', async () => {
+test('loads the chapter defined in the shared fixture and rejects failure', async () => {
   const calls = [];
   const context = {
-    app_controller: { text_controller: { loadBook: (...args) => calls.push(args) } },
-    document: { querySelectorAll: () => [{ getClientRects: () => [1], innerText: chapterFixture.verseText }] }
+    app_controller: { text_controller: { loadBook: (...args) => { calls.push(args); return true; } } }
   };
-  await checkChapter({
-    evaluate: async expression => vm.runInNewContext(expression, context),
-    waitFor: async (description, expression) => {
-      assert.equal(vm.runInNewContext(expression, context), true);
-      context.document.querySelectorAll = () => [{ getClientRects: () => [1], innerText: 'wrong verse' }];
-      assert.equal(vm.runInNewContext(expression, context), false);
-    }
-  });
+  await loadChapter({ evaluate: async expression => vm.runInNewContext(expression, context) });
   assert.deepEqual(calls, [[chapterFixture.book, chapterFixture.book, chapterFixture.book, true, chapterFixture.chapter]]);
+  await assert.rejects(loadChapter({ evaluate: async () => false }), /Could not load/);
 });
 
 test('requires privacy settings to remain saved and the dialog to stay closed after relaunch', async () => {
@@ -80,22 +73,6 @@ test('requires privacy settings to remain saved and the dialog to stay closed af
   state.privacyVisible = false;
   state.crashReports = true;
   await assert.rejects(checkPrivacyAfterRelaunch(webView), /Privacy settings did not persist/);
-});
-
-test('rechecks the chapter and annotations after relaunch and propagates missing content', async () => {
-  const checks = [];
-  const webView = {
-    evaluate: async expression => {
-      assert.doesNotMatch(expression, /createNewTag|persistNote|db_updateTagsOnVerses/);
-    },
-    waitFor: async description => { checks.push(description); }
-  };
-  await checkAnnotationsAfterRelaunch(webView);
-  assert.deepEqual(checks, ['John 1 to be displayed', 'tags and notes to be displayed on John 1']);
-  webView.waitFor = async description => {
-    if (description === 'tags and notes to be displayed on John 1') throw new Error('annotations missing');
-  };
-  await assert.rejects(checkAnnotationsAfterRelaunch(webView), /annotations missing/);
 });
 
 function makeWebView({ missingTag = false, missingNote = false, failCreate = false } = {}) {
@@ -159,23 +136,12 @@ test('fails when an assignment or note is missing on readback', async () => {
   await assert.rejects(checkTagsAndNotes(makeWebView({ missingNote: true })), /Missing note/);
 });
 
-test('enables tags and notes, reloads the book and checks rendered content', async () => {
+test('enables tags and notes and reloads the book', async () => {
   const calls = [];
-  const boxes = [1, 2, 3].map(verse => ({
-    tags: annotationsFixture.tags.filter(tag => tag.verses.includes(verse)).map(tag => tag.title),
-    note: annotationsFixture.notes.find(note => note.verse === verse)?.text
-  })).map(({ tags, note }) => ({
-    querySelectorAll: () => tags.map(innerText => ({ innerText, getClientRects: () => [1] })),
-    querySelector: () => note ? { innerText: note, getClientRects: () => [1] } : null
-  }));
   const context = {
     ipcSettings: { set: async (key, value) => calls.push(['set', key, value]) },
     document: {
-      getElementById: id => ({ setOptionChecked: async () => calls.push(['check', id]) }),
-      querySelectorAll: selector => {
-        const match = selector.match(/abs-verse-nr="(\d+)"/);
-        return match ? [boxes[Number(match[1]) - 1]] : [];
-      }
+      getElementById: id => ({ setOptionChecked: async () => calls.push(['check', id]) })
     },
     app_controller: {
       optionsMenu: {
@@ -188,15 +154,7 @@ test('enables tags and notes, reloads the book and checks rendered content', asy
     }
   };
   const webView = {
-    evaluate: expression => vm.runInNewContext(expression, context),
-    waitFor: async (description, expression) => {
-      assert.equal(description, 'tags and notes to be displayed on John 1');
-      assert.equal(vm.runInNewContext(expression, context), true);
-      boxes[0].querySelector = () => ({ innerText: 'wrong', getClientRects: () => [1] });
-      assert.equal(vm.runInNewContext(expression, context), false);
-      boxes[0].querySelector = () => ({ innerText: 'Smoke test note on John 1:1', getClientRects: () => [] });
-      assert.equal(vm.runInNewContext(expression, context), false);
-    }
+    evaluate: expression => vm.runInNewContext(expression, context)
   };
   await showTagsAndNotes(webView);
   assert.deepEqual(calls, [

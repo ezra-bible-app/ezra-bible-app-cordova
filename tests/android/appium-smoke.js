@@ -4,7 +4,7 @@ const path = require('node:path');
 const { createRequire } = require('node:module');
 const { parseArgs } = require('node:util');
 const { switchToWebview } = require('../shared/appium-context');
-const { checkChapterAndAnnotations } = require('../shared/appium-assertions');
+const { checkChapter, checkAnnotations } = require('../shared/appium-assertions');
 
 const ROOT = path.resolve(__dirname, '../..');
 const PACKAGE = 'net.ezrabibleapp.cordova';
@@ -21,6 +21,11 @@ function findEmulator(devices, requested) {
     return emulators[0];
 }
 
+function checkForCrashes(serial, execute = execFileSync) {
+    const crashes = execute('adb', ['-s', serial, 'logcat', '-b', 'crash', '-d'], { encoding: 'utf8' });
+    if (crashes.includes(PACKAGE)) throw new Error(`The app crashed:\n${crashes}`);
+}
+
 async function waitForServer(port, server, timeoutMs = 120000) {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
@@ -34,14 +39,19 @@ async function waitForServer(port, server, timeoutMs = 120000) {
     throw new Error('Appium server did not become ready');
 }
 
-async function verifyVisibleAndRelaunch(driver, check = checkChapterAndAnnotations) {
+async function verifyVisibleAndRelaunch(driver, checks = { checkChapter, checkAnnotations }, emit = console.log) {
     await switchToWebview(driver);
-    await check(driver);
+    await checks.checkChapter(driver);
+    emit('EZRA_SMOKE_PASS john-1');
+    await checks.checkAnnotations(driver);
+    emit('EZRA_SMOKE_PASS annotations-visible');
     await driver.switchContext('NATIVE_APP');
     await driver.executeScript('mobile: terminateApp', [{ appId: PACKAGE }]);
     await driver.executeScript('mobile: activateApp', [{ appId: PACKAGE }]);
     await switchToWebview(driver);
-    await check(driver);
+    await checks.checkChapter(driver);
+    await checks.checkAnnotations(driver);
+    emit('EZRA_SMOKE_PASS annotations-relaunch');
 }
 
 async function main(argv) {
@@ -82,6 +92,7 @@ async function main(argv) {
             }
         });
         await verifyVisibleAndRelaunch(driver);
+        checkForCrashes(serial);
         console.log('Android Appium chapter and annotations passed before and after relaunch.');
     } finally {
         if (driver) await driver.deleteSession().catch(() => {});
@@ -96,4 +107,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { findEmulator, verifyVisibleAndRelaunch };
+module.exports = { findEmulator, checkForCrashes, verifyVisibleAndRelaunch };

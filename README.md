@@ -225,14 +225,19 @@ To run locally with Node.js 22 or newer:
 
 ```sh
 EZRA_ANDROID_X86_64=1 ./build.sh -p android
-node tests/android/smoke-test.js
+set -o pipefail
+mkdir -p smoke-test-output
+node tests/android/smoke-test.js 2>&1 | tee smoke-test-output/android-smoke.log
+npm run smoke:android:appium 2>&1 | tee -a smoke-test-output/android-smoke.log
+node tests/smoke-contract.js android smoke-test-output/android-smoke.log
 ```
 
 The local test removes the app installation from the emulator, including its
 data. If several emulators are running, select one with `ANDROID_SERIAL`. Output
-is written to `smoke-test-output/`. The runner drives the debuggable WebView
-through Chrome DevTools Protocol, using JavaScript/DOM checks and backend IPC;
-it does not query the Android native accessibility hierarchy. For a manual
+is written to `smoke-test-output/`. The backend setup uses Chrome DevTools
+Protocol and IPC; Appium UiAutomator2 checks the WebView before and after
+relaunch. Set `EZRA_APPIUM_HOME` as described in [tests/README.md](tests/README.md).
+For a manual
 accessibility dump on a disposable emulator, see
 [`tests/README.md`](tests/README.md).
 

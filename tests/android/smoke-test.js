@@ -270,14 +270,10 @@ async function installKjv(webView) {
   })()`, 60000);
 }
 
-async function checkChapter(webView) {
-  const { book, chapter, verseText } = chapterFixture;
-  await webView.evaluate(`app_controller.text_controller.loadBook(${JSON.stringify(book)}, ${JSON.stringify(book)}, ${JSON.stringify(book)}, true, ${JSON.stringify(chapter)})`, 60000);
-
-  await webView.waitFor('John 1 to be displayed', `
-    Array.from(document.querySelectorAll('.verse-text.first-bible-text')).some(verse =>
-      verse.getClientRects().length > 0 &&
-      verse.innerText.replace(/\\s+/g, ' ').includes(${JSON.stringify(verseText)}))`);
+async function loadChapter(webView) {
+  const { book, chapter } = chapterFixture;
+  const loaded = await webView.evaluate(`app_controller.text_controller.loadBook(${JSON.stringify(book)}, ${JSON.stringify(book)}, ${JSON.stringify(book)}, true, ${JSON.stringify(chapter)})`, 60000);
+  if (!loaded) throw new Error(`Could not load ${book} ${chapter}`);
 }
 
 async function checkTagsAndNotes(webView) {
@@ -350,30 +346,6 @@ async function showTagsAndNotes(webView) {
     if (!loaded) throw new Error('Could not reload John 1');
   })()`, 120000);
 
-  await webView.waitFor('tags and notes to be displayed on John 1', `(() => {
-    const fixture = ${JSON.stringify(annotationsFixture)};
-    const verseNumbers = [...new Set(fixture.tags.flatMap(tag => tag.verses).concat(fixture.notes.map(note => note.verse)))];
-    const expected = verseNumbers.map(verse => ({
-      verse,
-      tags: fixture.tags.filter(tag => tag.verses.includes(verse)).map(tag => tag.title),
-      note: fixture.notes.find(note => note.verse === verse)?.text
-    }));
-    return expected.every(({ verse, tags, note }) =>
-      Array.from(document.querySelectorAll('.verse-box[verse-bible-book-short="John"][abs-verse-nr="' + verse + '"]'))
-        .some(box => {
-          const visibleTags = Array.from(box.querySelectorAll('.tag-box .tag'))
-            .filter(tag => tag.getClientRects().length > 0)
-            .map(tag => tag.innerText.trim());
-          const noteText = box.querySelector('.verse-notes .verse-notes-text');
-          return tags.every(tag => visibleTags.includes(tag)) &&
-            (!note || (noteText && noteText.getClientRects().length > 0 && noteText.innerText.includes(note)));
-        }));
-  })()`);
-}
-
-async function checkAnnotationsAfterRelaunch(webView) {
-  await checkChapter(webView);
-  await showTagsAndNotes(webView);
 }
 
 function checkForCrashes() {
@@ -472,24 +444,13 @@ async function main() {
     await step('Installing the KJV from CrossWire', () => installKjv(webView));
     console.log('EZRA_SMOKE_PASS kjv-installed');
 
-    await step('Opening John 1', () => checkChapter(webView));
-    console.log('EZRA_SMOKE_PASS john-1');
+    await step('Opening John 1', () => loadChapter(webView));
     await step('Creating and checking tags and notes', () => checkTagsAndNotes(webView));
-    await step('Displaying tags and notes', () => showTagsAndNotes(webView));
-    console.log('EZRA_SMOKE_PASS annotations-visible');
-
-    webView.checkExceptions();
-    await step('Checking annotations after relaunch', async () => {
-      webView.socket.close();
-      adb(['shell', 'am', 'force-stop', PACKAGE]);
-      webView = await startApp();
-      await checkAnnotationsAfterRelaunch(webView);
-    });
-    console.log('EZRA_SMOKE_PASS annotations-relaunch');
+    await step('Preparing tags and notes for display', () => showTagsAndNotes(webView));
 
     webView.checkExceptions();
     checkForCrashes();
-    console.log('\nSmoke test passed.');
+    console.log('\nBackend smoke setup passed; Appium UI checks are still required.');
   } finally {
     await saveDiagnostics();
     if (forwardedPort) adb(['forward', '--remove', `tcp:${forwardedPort}`]);
@@ -505,5 +466,5 @@ if (require.main === module) {
 
 module.exports = {
   checkTagsAndNotes, showTagsAndNotes, dismissLauncherAnr, checkPrivacyAfterRelaunch,
-  checkChapter, checkAnnotationsAfterRelaunch, wasKilledByFontProvider, startAppWithFontProviderRetry
+  loadChapter, wasKilledByFontProvider, startAppWithFontProviderRetry
 };

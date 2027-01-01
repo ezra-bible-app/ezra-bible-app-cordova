@@ -254,9 +254,9 @@ on macOS.
 
 ## Android device testing
 
-- Android CI runs the existing CDP/backend smoke contract first, followed by a
-  separate Appium UiAutomator2 WebView check of the same chapter and annotations
-  before and after relaunch. The Appium pass requires a disposable emulator,
+- Android CI runs CDP/backend smoke setup first, followed by Appium UiAutomator2
+  WebView checks of the chapter and annotations before and after relaunch, then
+  verifies the combined scenario markers. The Appium pass requires a disposable emulator,
   an isolated `EZRA_APPIUM_HOME` and a compatible Chromedriver; it does not
   replace the existing module-installation or database persistence checks.
 
