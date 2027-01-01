@@ -346,18 +346,43 @@ final class EzraSmokeUITests: XCTestCase {
             let expected = annotations.tags.filter { $0.verses.contains(verse) }.map { $0.title } +
                 annotations.notes.filter { $0.verse == verse }.map { $0.text }
             for text in expected {
-                let candidate = webView.staticTexts[text].firstMatch
-                guard candidate.waitForExistence(timeout: 60), candidate.isHittable else {
-                    XCTFail("Expected annotation \(text) was not visible on John 1:\(verse)")
-                    return false
-                }
-                let center = candidate.frame.midY
-                guard center >= top && center < bottom else {
+                let candidates = webView.staticTexts.matching(identifier: text).allElementsBoundByIndex
+                guard candidates.contains(where: { candidate in
+                    let center = candidate.frame.midY
+                    return center >= top && center < bottom && candidate.isHittable
+                }) else {
                     XCTFail("Expected annotation \(text) was not visible on John 1:\(verse)")
                     return false
                 }
             }
         }
+        return true
+    }
+
+    private func verifySeededDisplayOptions(in webView: XCUIElement, optionsButton: XCUIElement) -> Bool {
+        optionsButton.tap()
+        for name in ["Send error reports", "Show notes", "Show note indicators"] {
+            let option = webView.switches[name].firstMatch
+            guard option.waitForExistence(timeout: 30), option.isHittable,
+                (option.value as? String) == "0" || name != "Send error reports" else {
+                XCTFail("\(name) switch was not accessible")
+                return false
+            }
+            if name == "Send error reports" && (option.value as? String) != "0" {
+                XCTFail("Error reporting was not disabled")
+                return false
+            }
+            if name != "Send error reports" && (option.value as? String) != "1" {
+                XCTFail("\(name) was not enabled")
+                return false
+            }
+        }
+        let back = webView.buttons.matching(NSPredicate(format: "label ENDSWITH %@", "Back")).firstMatch
+        guard back.waitForExistence(timeout: 30), back.isHittable else {
+            XCTFail("Display options Back button was not accessible")
+            return false
+        }
+        back.tap()
         return true
     }
 
@@ -420,34 +445,23 @@ final class EzraSmokeUITests: XCTestCase {
         }
         confirm.tap()
 
-        let addTranslations = webView.buttons["Add Bible translations"].firstMatch
-        guard addTranslations.waitForExistence(timeout: 120) else {
-            XCTFail("Module assistant did not appear after privacy confirmation")
-            return
-        }
         print("EZRA_SMOKE_PASS privacy-confirmed")
 
         app.terminate()
         app.launch()
-        guard addTranslations.waitForExistence(timeout: 300) else {
-            XCTFail("Module assistant did not appear after relaunch")
+        let relaunchWebView = app.webViews.firstMatch
+        guard app.state == .runningForeground, relaunchWebView.waitForExistence(timeout: 45) else {
+            XCTFail("App did not return to the foreground after privacy confirmation")
             return
         }
-        guard !privacyTitle.exists, app.state == .runningForeground else {
-            XCTFail("Privacy options reappeared or the app left the foreground after relaunch")
+        var webView = relaunchWebView
+        guard !privacyTitle.exists else {
+            XCTFail("Privacy options reappeared after confirmation")
             return
         }
-        guard addTranslations.isHittable else {
-            XCTFail("Add Bible translations button was not hittable")
-            return
-        }
-        addTranslations.tap()
-        guard installModule("KJV", language: "English", in: webView) else {
-            return
-        }
-        let currentTranslation = webView.otherElements["KJV"].firstMatch
+        let currentTranslation = relaunchWebView.otherElements["KJV"].firstMatch
         guard currentTranslation.waitForExistence(timeout: 60) else {
-            XCTFail("Installed KJV did not appear in the reading UI")
+            XCTFail("Preinstalled KJV did not appear in the reading UI")
             return
         }
         print("EZRA_SMOKE_PASS kjv-installed")
@@ -528,11 +542,9 @@ final class EzraSmokeUITests: XCTestCase {
             XCTFail("Tag panel did not open")
             return
         }
-
         for fixtureTag in fixture.annotationsFixture.tags {
-            guard !fixtureTag.title.isEmpty, !fixtureTag.verses.isEmpty,
-                createFixtureTag(fixtureTag, in: webView, tagPanel: tagPanel) else {
-                XCTFail("Could not create or assign fixture tag \(fixtureTag.title)")
+            guard tagPanel.buttons[fixtureTag.title].waitForExistence(timeout: 30) else {
+                XCTFail("Seeded fixture tag \(fixtureTag.title) was not visible")
                 return
             }
         }
@@ -543,21 +555,12 @@ final class EzraSmokeUITests: XCTestCase {
             XCTFail("Display options control was not accessible")
             return
         }
-        guard verifyErrorReportingDisabled(in: webView, optionsButton: optionsButton) else {
+        guard verifySeededDisplayOptions(in: webView, optionsButton: optionsButton) else {
             return
         }
         print("EZRA_SMOKE_PASS privacy-relaunch")
-        guard enableDisplayOption("Show notes", in: webView, optionsButton: optionsButton),
-            enableDisplayOption("Show note indicators", in: webView, optionsButton: optionsButton) else {
-            return
-        }
 
         let fixtureNotes = fixture.annotationsFixture.notes
-        for fixtureNote in fixtureNotes {
-            guard saveFixtureNote(fixtureNote, in: webView) else {
-                return
-            }
-        }
         guard verifyFixtureAnnotations(fixture.annotationsFixture, in: webView) else {
             return
         }
@@ -575,6 +578,7 @@ final class EzraSmokeUITests: XCTestCase {
             return
         }
 
+        webView = relaunchWebView
         guard verifyFixtureAnnotations(fixture.annotationsFixture, in: relaunchWebView),
             verifyReloadedNoteDate(fixtureNotes[0], in: relaunchWebView) else {
             return

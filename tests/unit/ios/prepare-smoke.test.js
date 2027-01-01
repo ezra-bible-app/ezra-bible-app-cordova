@@ -1,0 +1,33 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const { buildSmokeSeedSql } = require('../../../scripts/ios/prepare-smoke');
+
+test('buildSmokeSeedSql creates the iOS smoke tags, assignments and notes', () => {
+    const sql = buildSmokeSeedSql(new Date('2027-01-01T00:00:00Z'));
+    assert.match(sql, /INSERT INTO Tags \(id, title, bibleBookId/);
+    assert.match(sql, /Smoke test: Word/);
+    assert.match(sql, /Smoke test: Life/);
+    assert.match(sql, /Smoke test: Light/);
+    assert.match(sql, /Smoke test note on John 1:1/);
+    assert.match(sql, /Smoke test note on John 1:3/);
+    assert.match(sql, /26046/);
+    assert.match(sql, /26047/);
+    assert.match(sql, /26048/);
+});
+
+test('iOS workflow caches and preseeds KJV smoke state', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const workflow = fs.readFileSync(path.resolve(__dirname, '../../../.github/workflows/ios-smoke-test.yml'), 'utf8');
+    assert.match(workflow, /Cache iOS smoke KJV module/);
+    assert.match(workflow, /Preseed iOS smoke fixture/);
+    assert.match(workflow, /prepare-smoke\.js/);
+    assert.match(workflow, /ezra-smoke-kjv/);
+});
+
+test('buildSmokeSeedSql clears stale annotation data', () => {
+    const sql = buildSmokeSeedSql();
+    for (const table of ['VerseTags', 'TagGroupMembers', 'Notes', 'VerseReferences', 'Tags']) {
+        assert.match(sql, new RegExp(`DELETE FROM ${table};`));
+    }
+});

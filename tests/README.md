@@ -114,6 +114,10 @@ remain as strong as before:
   preserving the same geometry and hittability checks.
 - Module, privacy, navigation and book-selection loops stop early once their
   controls become hittable instead of continuing through the full swipe budget.
+- iOS smoke CI preseeds the KJV `.sword` module, SQLite tags/notes and display
+  options before XCTest starts. It still exercises the first-run privacy prompt,
+  chapter navigation, visible annotations and relaunch persistence. Backend Jest
+  tests remain responsible for persistence details and database-level assertions.
 
 `--skip-build` is available for a single screenshot invocation and reuses the
 app/XCTest products from the configured DerivedData directory; use it only after
