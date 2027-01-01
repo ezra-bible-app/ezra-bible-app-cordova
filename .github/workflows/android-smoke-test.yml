@@ -34,10 +34,6 @@ jobs:
           node-version-file: ezra-bible-app/.nvmrc
           package-manager-cache: false
 
-      - name: Install screenshot artifact dependencies
-        id: screenshot_artifacts
-        run: npm install --prefix .github/actions/upload-screenshots --omit=dev --ignore-scripts --no-package-lock --no-audit --no-fund
-
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -116,7 +112,6 @@ jobs:
             bash -o pipefail -c 'node tests/android/smoke-test.js 2>&1 | tee smoke-test-output/android-smoke.log'
             bash -o pipefail -c 'npm run smoke:android:appium 2>&1 | tee -a smoke-test-output/android-smoke.log'
             node tests/smoke-contract.js android smoke-test-output/android-smoke.log
-            npm run screenshot:android-set
 
       # Not zipped, so that it can be viewed directly. The artifact is named after
       # the file.
@@ -127,12 +122,6 @@ jobs:
           path: smoke-test-output/screenshot.png
           archive: false
           if-no-files-found: ignore
-
-      - name: Upload Android screenshot set
-        if: ${{ always() && steps.screenshot_artifacts.outcome == 'success' }}
-        uses: ./.github/actions/upload-screenshots
-        with:
-          path: screenshots
 
       - name: Upload logs
         if: always()

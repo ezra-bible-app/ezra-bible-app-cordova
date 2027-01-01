@@ -82,11 +82,11 @@ reuse a rendered chapter across themes; changes to the device, passage, locale,
 translation, orientation, annotations or selection trigger a fresh render.
 Each image has a corresponding `-logs`
 directory containing its XCTest logs and result bundles; CI uploads the logs,
-but not the result bundles. The iOS smoke workflow runs the set
-after a successful smoke test on pushes and pull requests to `master` and
-`development`, and on manual runs. It uploads each image as an individual,
-unarchived artifact and screenshot logs separately, using run-specific
-Simulators that it removes afterward.
+but not the result bundles. Run the **Create screenshots** GitHub Actions
+workflow manually to generate both iOS and Android sets. It uploads each image
+as an individual, unarchived artifact and iOS screenshot logs separately, using
+run-specific Simulators that it removes afterward. Screenshot sets do not run
+automatically as part of the smoke tests.
 The runner needs the configured device types and compatible iOS runtimes, and
 network access to install the configured translation.
 

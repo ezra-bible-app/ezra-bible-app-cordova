@@ -5,14 +5,16 @@ const path = require('node:path');
 const test = require('node:test');
 const { findScreenshots, uploadScreenshots } = require('../../../.github/actions/upload-screenshots');
 
-test('both workflows use the individual screenshot artifact action', () => {
-    for (const platform of ['android', 'ios']) {
-        const workflow = fs.readFileSync(path.join(__dirname, `../../../.github/workflows/${platform}-smoke-test.yml`), 'utf8');
-        const upload = workflow.match(/      - name: Upload (?:Android|iOS) screenshot set\n((?:        .*\n|\n)+)/);
+test('both screenshot jobs use the individual screenshot artifact action', () => {
+    const workflow = fs.readFileSync(path.join(__dirname, '../../../.github/workflows/screenshots.yml'), 'utf8');
+    for (const [platform, label] of [['android', 'Android'], ['ios', 'iOS']]) {
+        const job = workflow.split(`  ${platform}:\n`)[1]?.split(/^  \w+:\n/m)[0];
+        assert.ok(job, `${platform} screenshot job is missing`);
+        const upload = job.match(new RegExp(`      - name: Upload ${label} screenshot set\\n((?:        .*\\n|\\n)+)`));
         assert.ok(upload, `${platform} screenshot upload step is missing`);
         assert.match(upload[1], /if: .*always\(\).*steps\.screenshot_artifacts\.outcome == 'success'/);
         assert.match(upload[1], /uses: \.\/\.github\/actions\/upload-screenshots/);
-        assert.match(workflow, /npm install --prefix \.github\/actions\/upload-screenshots/);
+        assert.match(job, /npm install --prefix \.github\/actions\/upload-screenshots/);
     }
 });
 

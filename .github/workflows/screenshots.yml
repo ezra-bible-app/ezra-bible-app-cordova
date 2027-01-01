@@ -1,0 +1,180 @@
+name: Create screenshots
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: Android screenshots
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      EZRA_ANDROID_X86_64: 1
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: true
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: ezra-bible-app/.nvmrc
+          package-manager-cache: false
+
+      - name: Install screenshot artifact dependencies
+        id: screenshot_artifacts
+        run: npm install --prefix .github/actions/upload-screenshots --omit=dev --ignore-scripts --no-package-lock --no-audit --no-fund
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+          problem-matcher: true
+
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: "8.12"
+
+      - name: Install apt dependencies
+        run: sudo apt-get update && sudo apt-get install -y libcurl4-gnutls-dev subversion
+
+      - name: Install Android SDK packages
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-36" "ndk;27.2.12479018"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+
+      - name: Install Cordova and app dependencies
+        run: |
+          npm install -g cordova@13.0.0
+          npm --prefix ezra-bible-app install
+
+      - name: Build debug APK
+        run: ./build.sh -p android
+
+      - name: Verify APK
+        run: |
+          apk=platforms/android/app/build/outputs/apk/debug/app-debug.apk
+          test -f "$apk"
+          contents=$(unzip -Z1 "$apk")
+          grep -qx 'lib/x86_64/libnode.so' <<< "$contents"
+          for module in node_sword_interface node_sqlite3 node_bible_sync; do
+            grep -q "nodejs-native-assets-x86_64/.*/$module\.node" <<< "$contents"
+          done
+
+      - name: Enable KVM group perms
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Generate Android screenshot set
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disk-size: 6G
+          script: |
+            adb install platforms/android/app/build/outputs/apk/debug/app-debug.apk
+            npm run screenshot:android-set
+
+      - name: Upload Android screenshot set
+        if: ${{ always() && steps.screenshot_artifacts.outcome == 'success' }}
+        uses: ./.github/actions/upload-screenshots
+        with:
+          path: screenshots
+
+  ios:
+    name: iOS screenshots
+    runs-on: self-hosted
+    timeout-minutes: 180
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      EZRA_SCREENSHOT_NAMESPACE: ci-${{ github.run_id }}-${{ github.run_attempt }}
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: true
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: ezra-bible-app/.nvmrc
+          package-manager-cache: false
+
+      - name: Install screenshot artifact dependencies
+        id: screenshot_artifacts
+        run: npm install --prefix .github/actions/upload-screenshots --omit=dev --ignore-scripts --no-package-lock --no-audit --no-fund
+
+      - name: Install Cordova and app dependencies
+        run: |
+          npm install -g cordova@13.0.0
+          npm install --ignore-scripts --no-package-lock --no-audit --no-fund
+
+      - name: Prepare iOS platform
+        run: ./build.sh -c -p ios
+
+      - name: Build debug app
+        run: ./build.sh -p ios
+
+      - name: Generate iOS screenshot set
+        run: |
+          output_dir=$(mktemp -d "${RUNNER_TEMP}/ezra-ios-screenshots.XXXXXX")
+          echo "IOS_SCREENSHOT_OUTPUT=$output_dir" >> "$GITHUB_ENV"
+          npm run screenshot:ios-set -- --output-directory "$output_dir"
+
+      - name: Remove screenshot simulators
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import shutil
+          import subprocess
+          import uuid
+          from pathlib import Path
+
+          prefix = f"Ezra CI screenshots {os.environ['EZRA_SCREENSHOT_NAMESPACE']} "
+          devices = json.loads(subprocess.check_output(['xcrun', 'simctl', 'list', '-j', 'devices']))['devices']
+          derived_data = Path(os.environ['GITHUB_WORKSPACE']) / 'smoke-test-output/screenshots/derived-data'
+          for group in devices.values():
+              for device in group:
+                  if not device['name'].startswith(prefix):
+                      continue
+                  udid = str(uuid.UUID(device['udid'])).upper()
+                  if device['state'] == 'Booted':
+                      subprocess.run(['xcrun', 'simctl', 'shutdown', udid], check=True)
+                  subprocess.run(['xcrun', 'simctl', 'delete', udid], check=True)
+                  if (derived_data / udid).exists():
+                      shutil.rmtree(derived_data / udid)
+          if derived_data.exists():
+              build_prefix = f"set-{os.environ['EZRA_SCREENSHOT_NAMESPACE']}-"
+              for build in derived_data.iterdir():
+                  if build.name.startswith(build_prefix) and build.is_dir() and not build.is_symlink():
+                      shutil.rmtree(build)
+          PY
+
+      - name: Upload iOS screenshot set
+        if: ${{ always() && steps.screenshot_artifacts.outcome == 'success' && env.IOS_SCREENSHOT_OUTPUT != '' }}
+        uses: ./.github/actions/upload-screenshots
+        with:
+          path: ${{ env.IOS_SCREENSHOT_OUTPUT }}
+
+      - name: Upload iOS screenshot logs
+        if: ${{ always() && env.IOS_SCREENSHOT_OUTPUT != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-screenshot-logs
+          path: ${{ env.IOS_SCREENSHOT_OUTPUT }}/**/*.log
+          if-no-files-found: ignore
+
+      - name: Remove screenshot output
+        if: ${{ always() && env.IOS_SCREENSHOT_OUTPUT != '' }}
+        run: rm -rf "$IOS_SCREENSHOT_OUTPUT"

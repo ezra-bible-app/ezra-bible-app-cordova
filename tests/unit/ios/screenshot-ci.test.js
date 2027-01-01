@@ -5,6 +5,18 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { test } = require('node:test');
 
+test('screenshot sets run only in the manual screenshot workflow', () => {
+    const workflows = path.join(__dirname, '../../../.github/workflows');
+    const screenshotWorkflow = fs.readFileSync(path.join(workflows, 'screenshots.yml'), 'utf8');
+    assert.match(screenshotWorkflow, /on:\n  workflow_dispatch:\n/);
+    assert.doesNotMatch(screenshotWorkflow, /^  (push|pull_request|schedule):/m);
+    assert.match(screenshotWorkflow, /adb install [^\n]+\.apk\n\s+npm run screenshot:android-set/);
+    assert.match(screenshotWorkflow, /npm run screenshot:ios-set/);
+    for (const file of ['android-smoke-test.yml', 'ios-smoke-test.yml']) {
+        assert.doesNotMatch(fs.readFileSync(path.join(workflows, file), 'utf8'), /npm run screenshot:(android|ios)-set/);
+    }
+});
+
 test('workflow cleans up only the current run screenshot Simulators', t => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ezra-screenshot-ci-'));
     t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
@@ -31,7 +43,7 @@ if (args[1] === 'list') {
     fs.appendFileSync(process.env.TEST_COMMANDS, args.join(' ') + '\\n');
 }
 `, { mode: 0o755 });
-    const workflow = fs.readFileSync(path.join(__dirname, '../../../.github/workflows/ios-smoke-test.yml'), 'utf8');
+    const workflow = fs.readFileSync(path.join(__dirname, '../../../.github/workflows/screenshots.yml'), 'utf8');
     const match = workflow.match(/      - name: Remove screenshot simulators\n        if: always\(\)\n        run: \|\n((?:          .*\n|\n)+)/);
     assert.ok(match, 'Screenshot cleanup workflow step was not found');
     const script = match[1].replace(/^          /gm, '');

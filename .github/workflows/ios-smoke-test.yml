@@ -21,7 +21,6 @@ jobs:
     timeout-minutes: 90
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: 1
-      EZRA_SCREENSHOT_NAMESPACE: ci-${{ github.run_id }}-${{ github.run_attempt }}
 
     steps:
       - uses: actions/checkout@v5
@@ -38,10 +37,6 @@ jobs:
         with:
           path: ${{ runner.temp }}/ezra-smoke-kjv
           key: ezra-ios-kjv-sword-v1
-
-      - name: Install screenshot artifact dependencies
-        id: screenshot_artifacts
-        run: npm install --prefix .github/actions/upload-screenshots --omit=dev --ignore-scripts --no-package-lock --no-audit --no-fund
 
       - name: Install Cordova and app dependencies
         run: |
@@ -161,12 +156,6 @@ jobs:
           EZRA_APPIUM_HOME="${RUNNER_TEMP}/ezra-appium" npm run smoke:ios:appium -- --udid "$IOS_UDID" --app "$IOS_APP" 2>&1 | tee smoke-test-output/ios-smoke.log
           node tests/smoke-contract.js ios smoke-test-output/ios-smoke.log
 
-      - name: Generate iOS screenshot set
-        run: |
-          output_dir=$(mktemp -d "${RUNNER_TEMP}/ezra-ios-screenshots.XXXXXX")
-          echo "IOS_SCREENSHOT_OUTPUT=$output_dir" >> "$GITHUB_ENV"
-          npm run screenshot:ios-set -- --output-directory "$output_dir"
-
       - name: Export test screenshot
         if: always()
         run: |
@@ -195,37 +184,6 @@ jobs:
           fi
           rm -rf "$RUNNER_TEMP/ezra-ios-derived-data-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 
-      - name: Remove screenshot simulators
-        if: always()
-        run: |
-          python3 - <<'PY'
-          import json
-          import os
-          import shutil
-          import subprocess
-          import uuid
-          from pathlib import Path
-
-          prefix = f"Ezra CI screenshots {os.environ['EZRA_SCREENSHOT_NAMESPACE']} "
-          devices = json.loads(subprocess.check_output(['xcrun', 'simctl', 'list', '-j', 'devices']))['devices']
-          derived_data = Path(os.environ['GITHUB_WORKSPACE']) / 'smoke-test-output/screenshots/derived-data'
-          for group in devices.values():
-              for device in group:
-                  if not device['name'].startswith(prefix):
-                      continue
-                  udid = str(uuid.UUID(device['udid'])).upper()
-                  if device['state'] == 'Booted':
-                      subprocess.run(['xcrun', 'simctl', 'shutdown', udid], check=True)
-                  subprocess.run(['xcrun', 'simctl', 'delete', udid], check=True)
-                  if (derived_data / udid).exists():
-                      shutil.rmtree(derived_data / udid)
-          if derived_data.exists():
-              build_prefix = f"set-{os.environ['EZRA_SCREENSHOT_NAMESPACE']}-"
-              for build in derived_data.iterdir():
-                  if build.name.startswith(build_prefix) and build.is_dir() and not build.is_symlink():
-                      shutil.rmtree(build)
-          PY
-
       - name: Upload smoke test screenshot
         if: always()
         uses: actions/upload-artifact@v7
@@ -233,24 +191,6 @@ jobs:
           path: smoke-test-output/screenshot.png
           archive: false
           if-no-files-found: ignore
-
-      - name: Upload iOS screenshot set
-        if: ${{ always() && steps.screenshot_artifacts.outcome == 'success' && env.IOS_SCREENSHOT_OUTPUT != '' }}
-        uses: ./.github/actions/upload-screenshots
-        with:
-          path: ${{ env.IOS_SCREENSHOT_OUTPUT }}
-
-      - name: Upload iOS screenshot logs
-        if: ${{ always() && env.IOS_SCREENSHOT_OUTPUT != '' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: ios-screenshot-logs
-          path: ${{ env.IOS_SCREENSHOT_OUTPUT }}/**/*.log
-          if-no-files-found: ignore
-
-      - name: Remove screenshot output
-        if: ${{ always() && env.IOS_SCREENSHOT_OUTPUT != '' }}
-        run: rm -rf "$IOS_SCREENSHOT_OUTPUT"
 
       - name: Upload logs
         if: always()
