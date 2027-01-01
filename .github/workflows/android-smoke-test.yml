@@ -34,12 +34,13 @@ jobs:
           node-version-file: ezra-bible-app/.nvmrc
           package-manager-cache: false
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 17
+          problem-matcher: true
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: "8.12"
 
