@@ -1,0 +1,48 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const { test } = require('node:test');
+
+test('workflow cleans up only the current run screenshot Simulators', t => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ezra-screenshot-ci-'));
+    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    const bin = path.join(directory, 'bin');
+    fs.mkdirSync(bin);
+    const runId = 'AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA';
+    const localId = 'BBBBBBBB-BBBB-BBBB-BBBB-BBBBBBBBBBBB';
+    const otherId = 'CCCCCCCC-CCCC-CCCC-CCCC-CCCCCCCCCCCC';
+    const derivedData = path.join(directory, 'smoke-test-output/screenshots/derived-data');
+    for (const id of [runId, localId, otherId]) fs.mkdirSync(path.join(derivedData, id), { recursive: true });
+    fs.writeFileSync(path.join(bin, 'xcrun'), `#!/usr/bin/env node
+const fs = require('fs');
+const args = process.argv.slice(2);
+if (args[1] === 'list') {
+    console.log(JSON.stringify({ devices: { runtime: [
+        { name: 'Ezra CI screenshots ci-42-1 iPhone', udid: '${runId}', state: 'Booted' },
+        { name: 'Ezra screenshots iPhone', udid: '${localId}', state: 'Booted' },
+        { name: 'Ezra CI screenshots ci-43-1 iPhone', udid: '${otherId}', state: 'Booted' }
+    ] } }));
+} else {
+    fs.appendFileSync(process.env.TEST_COMMANDS, args.join(' ') + '\\n');
+}
+`, { mode: 0o755 });
+    const workflow = fs.readFileSync(path.join(__dirname, '../../../.github/workflows/ios-smoke-test.yml'), 'utf8');
+    const match = workflow.match(/      - name: Remove screenshot simulators\n        if: always\(\)\n        run: \|\n((?:          .*\n|\n)+)/);
+    assert.ok(match, 'Screenshot cleanup workflow step was not found');
+    const script = match[1].replace(/^          /gm, '');
+    const commandLog = path.join(directory, 'commands');
+    const result = spawnSync('bash', ['-e', '-c', script], {
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, GITHUB_WORKSPACE: directory,
+            EZRA_SCREENSHOT_NAMESPACE: 'ci-42-1', TEST_COMMANDS: commandLog },
+        encoding: 'utf8'
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(fs.readFileSync(commandLog, 'utf8').trim().split('\n'), [
+        `simctl shutdown ${runId}`, `simctl delete ${runId}`
+    ]);
+    assert.equal(fs.existsSync(path.join(derivedData, runId)), false);
+    assert.equal(fs.existsSync(path.join(derivedData, localId)), true);
+    assert.equal(fs.existsSync(path.join(derivedData, otherId)), true);
+});

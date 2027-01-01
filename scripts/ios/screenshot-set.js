@@ -3,7 +3,7 @@ const { spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const { parseArgs } = require('util');
-const { parseOptions } = require('./screenshot');
+const { parseOptions, screenshotSimulatorPrefix } = require('./screenshot');
 
 const ROOT = path.resolve(__dirname, '../..');
 const OUTPUT = path.join(ROOT, 'screenshots');
@@ -14,7 +14,7 @@ function shutdownScreenshotSetSimulators() {
     const data = JSON.parse(result.stdout);
     for (const devices of Object.values(data.devices || {})) {
         for (const device of devices) {
-            if (device.name?.startsWith('Ezra screenshots ') && device.state === 'Booted') {
+            if (device.name?.startsWith(screenshotSimulatorPrefix()) && device.state === 'Booted') {
                 spawnSync('xcrun', ['simctl', 'shutdown', device.udid], { stdio: 'ignore' });
             }
         }
@@ -79,12 +79,14 @@ function main(argv) {
         args: argv,
         options: {
             set: { type: 'string', default: path.join(__dirname, 'screenshots.json') },
+            'output-directory': { type: 'string', default: OUTPUT },
             fresh: { type: 'boolean', default: false }
         }
     });
     const timestamp = formatTimestamp(new Date());
-    const runs = planRuns(JSON.parse(fs.readFileSync(values.set, 'utf8')), { ...values, outputDirectory: OUTPUT, timestamp });
-    const runDirectory = path.join(OUTPUT, timestamp);
+    const outputDirectory = path.resolve(values['output-directory']);
+    const runs = planRuns(JSON.parse(fs.readFileSync(values.set, 'utf8')), { ...values, outputDirectory, timestamp });
+    const runDirectory = path.join(outputDirectory, timestamp);
     const locales = JSON.parse(fs.readFileSync(path.join(ROOT, 'ezra-bible-app', 'locales', 'locales.json'))).available;
     // Reject typos before spending time on Simulators.
     for (const { args } of runs) parseOptions(args, locales);

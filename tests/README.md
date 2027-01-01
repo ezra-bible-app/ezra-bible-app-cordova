@@ -67,9 +67,13 @@ replaces their tags and notes on each run and installs the translation from
 CrossWire on first use. Logs are written into the timestamped screenshot folder.
 
 `npm run screenshot:ios-set` generates every combination listed in
-`scripts/ios/screenshots.json` into `screenshots/`.
-Pushing a final release tag (e.g. `1.21.0`) runs it on CI, which uploads the
-images as a workflow artifact.
+`scripts/ios/screenshots.json` into `screenshots/`. Use `--output-directory`
+to choose a different output location. The iOS smoke workflow runs the set
+after a successful smoke test on pushes and pull requests to `master` and
+`development`, and on manual runs. It uploads images and screenshot logs as
+separate artifacts, using run-specific Simulators that it removes afterward.
+The runner needs the configured device types and compatible iOS runtimes, and
+network access to install the configured translation.
 
 ## Android screenshots
 

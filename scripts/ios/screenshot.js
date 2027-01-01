@@ -132,6 +132,13 @@ function trySimctl(...args) {
     spawnSync('xcrun', ['simctl', ...args], { stdio: 'ignore' });
 }
 
+function screenshotSimulatorPrefix(namespace = process.env.EZRA_SCREENSHOT_NAMESPACE) {
+    if (namespace && !/^[A-Za-z0-9_-]+$/.test(namespace)) {
+        throw new Error('Invalid screenshot Simulator namespace');
+    }
+    return namespace ? `Ezra CI screenshots ${namespace} ` : 'Ezra screenshots ';
+}
+
 const activeScreenshotSimulators = new Set();
 
 function shutdownActiveScreenshotSimulators() {
@@ -177,7 +184,7 @@ function findOrCreateSimulator(options) {
         supported.filter(candidate => parseInt(candidate.version, 10) < 27).pop() || supported[supported.length - 1];
     if (!runtime) throw new Error(`No iOS runtime ${options.runtime || ''} available for ${options.device}`);
 
-    const name = `Ezra screenshots ${options.device} ${runtime.version} ${options.translation}`;
+    const name = `${screenshotSimulatorPrefix()}${options.device} ${runtime.version} ${options.translation}`;
     const devices = JSON.parse(simctl('list', '-j', 'devices', 'available')).devices[runtime.identifier] || [];
     let udid = devices.find(device => device.name === name)?.udid;
     if (udid && options.reset) {
@@ -483,5 +490,5 @@ if (require.main === module) {
 
 module.exports = {
     parseOptions, parseRenderedChapter, parseBookTitle, buildSeedSql, addSelectedVerseClasses,
-    hasSelectedVerseClass, getPngDimensions
+    hasSelectedVerseClass, getPngDimensions, screenshotSimulatorPrefix
 };

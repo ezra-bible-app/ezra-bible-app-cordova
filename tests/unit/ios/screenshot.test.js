@@ -2,12 +2,18 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const {
     parseOptions, parseRenderedChapter, parseBookTitle, buildSeedSql, addSelectedVerseClasses,
-    hasSelectedVerseClass, getPngDimensions
+    hasSelectedVerseClass, getPngDimensions, screenshotSimulatorPrefix
 } = require('../../../scripts/ios/screenshot');
 
 const locales = ['en', 'de'];
 const args = ['--passage', 'John.3', '--tags', 'Love,Salvation',
     '--assign', 'Love:John.3.16;Salvation:John.3.16,John.3.17'];
+
+test('isolates CI Simulator names without changing local names', () => {
+    assert.equal(screenshotSimulatorPrefix(''), 'Ezra screenshots ');
+    assert.equal(screenshotSimulatorPrefix('ci-123-1'), 'Ezra CI screenshots ci-123-1 ');
+    assert.throws(() => screenshotSimulatorPrefix('../other'), /Invalid screenshot Simulator namespace/);
+});
 
 test('parses passage, tags and assignments', () => {
     const options = parseOptions(args, locales);
