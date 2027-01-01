@@ -8,11 +8,16 @@ on macOS.
 
 ## Progress reporting
 
-- For long-running builds, tests and CI runs, report progress without waiting
+- For long-running builds and local tests, report progress without waiting
   to be asked. State what is running and the expected duration if there is a
   basis for it, then give a concise update about every 20 seconds with the
   current stage, any failures and what comes next. Avoid narrating every action
   or repeating unchanged details; report significant failures promptly.
+- For GitHub Actions runs, do not repeatedly poll or narrate unchanged steps.
+  Start a status check only at meaningful completion points, wait for the run's
+  final conclusion, and then report the result concisely. If a failure is
+  visible and significant, report it promptly without polling for minor stage
+  changes. Do not send a separate update for every setup or platform step.
 - When the log is quiet, check which processes are using the CPU (e.g. with
   `ps -Ao pid,pcpu,comm | sort -k2 -nr | head` on macOS) to tell what the run
   is doing.

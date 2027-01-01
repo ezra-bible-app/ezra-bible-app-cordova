@@ -44,6 +44,16 @@ test('Appium smoke runner waits for verse boxes', async () => {
     assert.equal(await waitForVerse(driver, 1, 100), element);
 });
 
+test('iOS workflow uses lockfile install and verifies Appium packages', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const root = path.resolve(__dirname, '../../..');
+    const workflow = fs.readFileSync(path.join(root, '.github/workflows/ios-smoke-test.yml'), 'utf8');
+    assert.match(workflow, /npm ci --ignore-scripts/);
+    assert.match(workflow, /yaml\/dist\/doc\/directives\.js/);
+    assert.match(workflow, /npx appium driver install xcuitest/);
+});
+
 test('iOS workflow and package configure Appium smoke runner', () => {
     const root = path.resolve(__dirname, '../../..');
     const workflow = fs.readFileSync(path.join(root, '.github/workflows/ios-smoke-test.yml'), 'utf8');
