@@ -147,6 +147,8 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p smoke-test-output
+          npx appium driver install xcuitest
+          npx appium driver list --installed
           npm run smoke:ios:appium -- --udid "$IOS_UDID" --app "$IOS_APP" 2>&1 | tee smoke-test-output/ios-smoke.log
           node tests/smoke-contract.js ios smoke-test-output/ios-smoke.log
 

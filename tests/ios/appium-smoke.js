@@ -7,16 +7,23 @@ const { parseArgs } = require('util');
 const ROOT = path.resolve(__dirname, '../..');
 const BUNDLE_ID = 'net.ezrabibleapp.cordova';
 
-async function waitForServer(port, timeoutMs = 120000) {
+async function waitForServer(port, timeoutMs = 120000, appium, logFile) {
     const started = Date.now();
     while (Date.now() - started < timeoutMs) {
+        if (appium.exitCode !== null) {
+            let tail = '';
+            try { tail = fs.readFileSync(logFile, 'utf8').trim().split('\n').slice(-40).join('\n'); } catch (_) {}
+            throw new Error(`Appium server exited before readiness (code ${appium.exitCode})\n${tail}`);
+        }
         try {
             const response = await fetch(`http://127.0.0.1:${port}/status`, { signal: AbortSignal.timeout(2000) });
             if (response.ok) return;
         } catch (_) {}
         await new Promise(resolve => setTimeout(resolve, 500));
     }
-    throw new Error('Appium server did not become ready');
+    let tail = '';
+    try { tail = fs.readFileSync(logFile, 'utf8').trim().split('\n').slice(-40).join('\n'); } catch (_) {}
+    throw new Error(`Appium server did not become ready\n${tail}`);
 }
 
 async function switchToWebview(driver, timeoutMs = 120000) {
@@ -61,7 +68,7 @@ async function run(argv) {
 
     let driver;
     try {
-        await waitForServer(port);
+        await waitForServer(port, 120000, appium, path.join(ROOT, 'smoke-test-output/appium.log'));
         driver = await remote({
             protocol: 'http', hostname: '127.0.0.1', port, path: '/', logLevel: 'error',
             connectionRetryTimeout: 240000, connectionRetryCount: 3,
@@ -162,4 +169,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { switchToWebview, findExisting, waitForVerse };
+module.exports = { waitForServer, switchToWebview, findExisting, waitForVerse };
