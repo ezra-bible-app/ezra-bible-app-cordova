@@ -131,13 +131,12 @@ final class EzraScreenshotUITests: XCTestCase {
             let next = verse.nextLabel.map { webView.staticTexts[$0].firstMatch }
             let bottom = next.map { $0.frame.minY } ?? webViewFrame.maxY
             for tag in verse.tags {
-                let candidate = webView.staticTexts[tag].firstMatch
-                guard candidate.waitForExistence(timeout: 60), candidate.isHittable else {
-                    XCTFail("Tag \(tag) was not visible on verse \(verse.label)")
-                    return
-                }
-                let center = candidate.frame.midY
-                guard center >= top && center < bottom else {
+                let candidates = webView.staticTexts.matching(identifier: tag)
+                guard candidates.firstMatch.waitForExistence(timeout: 60),
+                      candidates.allElementsBoundByIndex.contains(where: { candidate in
+                          let center = candidate.frame.midY
+                          return center >= top && center < bottom && candidate.isHittable
+                      }) else {
                     XCTFail("Tag \(tag) was not visible on verse \(verse.label)")
                     return
                 }
