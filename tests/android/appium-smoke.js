@@ -71,6 +71,18 @@ async function waitForServer(port, server, timeoutMs = 120000) {
     throw new Error('Appium server did not become ready');
 }
 
+async function switchToRelaunchedWebview(driver, switchWebview = switchToWebview) {
+    for (let attempt = 1; attempt <= 5; attempt++) {
+        try {
+            return await switchWebview(driver);
+        } catch (error) {
+            if (attempt === 5 || !/unexpected alert open:\s*\{Alert text\s*:\s*\}/i.test(error.message)) throw error;
+            console.warn(`Empty alert while attaching to relaunched WebView; retrying (${attempt}/4)`);
+            await driver.pause(1000);
+        }
+    }
+}
+
 async function verifyVisibleAndRelaunch(driver, checks = { checkChapter, checkAnnotations }, emit = console.log) {
     await switchToWebview(driver);
     await checks.checkChapter(driver);
@@ -80,7 +92,7 @@ async function verifyVisibleAndRelaunch(driver, checks = { checkChapter, checkAn
     await driver.switchContext('NATIVE_APP');
     await driver.executeScript('mobile: terminateApp', [{ appId: PACKAGE }]);
     await driver.executeScript('mobile: activateApp', [{ appId: PACKAGE }]);
-    await switchToWebview(driver);
+    await switchToRelaunchedWebview(driver);
     await checks.checkChapter(driver);
     await checks.checkAnnotations(driver);
     emit('EZRA_SMOKE_PASS annotations-relaunch');
@@ -102,7 +114,7 @@ async function verifySeededPrivacy(driver, readSettings, emit = console.log) {
     await driver.switchContext('NATIVE_APP');
     await driver.executeScript('mobile: terminateApp', [{ appId: PACKAGE }]);
     await driver.executeScript('mobile: activateApp', [{ appId: PACKAGE }]);
-    await switchToWebview(driver);
+    await switchToRelaunchedWebview(driver);
     await findExisting(driver, '.verse-box[abs-verse-nr="1"]', 120000);
     const privacy = await driver.$('.privacy-options-dialog');
     const settings = await readSettings();
@@ -178,4 +190,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { findEmulator, checkForCrashes, verifyVisibleAndRelaunch, verifySeededPrivacy };
+module.exports = { findEmulator, checkForCrashes, switchToRelaunchedWebview, verifyVisibleAndRelaunch, verifySeededPrivacy };

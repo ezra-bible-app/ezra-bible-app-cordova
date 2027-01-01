@@ -256,6 +256,10 @@ on macOS.
   installation or annotation writes and uses cached chapter HTML. Manual runs
   can select integration mode for CDP/backend setup and persistence checks.
   Appium requires an isolated `EZRA_APPIUM_HOME` and compatible Chromedriver.
+- After an Android relaunch, attaching Chromedriver can catch Cordova's internal
+  `gap_init:3` prompt during startup and report an unexpected empty alert. The
+  smoke runner retries that specific empty-alert error when reconnecting after a
+  relaunch; repeated errors and non-empty alerts still fail the test.
 
 ### Device and tooling
 

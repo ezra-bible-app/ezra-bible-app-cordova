@@ -20,7 +20,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
-const { findEmulator, checkForCrashes, verifyVisibleAndRelaunch, verifySeededPrivacy } = require('../../android/appium-smoke');
+const { findEmulator, checkForCrashes, switchToRelaunchedWebview, verifyVisibleAndRelaunch, verifySeededPrivacy } = require('../../android/appium-smoke');
 const { verifyResults } = require('../../smoke-contract');
 const contract = require('../../scenarios.json');
 
@@ -36,6 +36,33 @@ test('Android Appium checks crash logs after relaunch', () => {
     checkForCrashes('emulator-5554', (command, args) => { argumentsSeen = [command, ...args]; return 'other package'; });
     assert.deepEqual(argumentsSeen, ['adb', '-s', 'emulator-5554', 'logcat', '-b', 'crash', '-d']);
     assert.throws(() => checkForCrashes('emulator-5554', () => 'net.ezrabibleapp.cordova crash'), /app crashed/);
+});
+
+test('Android retries only the empty alert seen while attaching after relaunch', async () => {
+    const emptyAlert = new Error('WebDriverError: unexpected alert open: {Alert text : }');
+    let attempts = 0;
+    let pauses = 0;
+    const driver = { pause: async () => { pauses++; } };
+    const context = await switchToRelaunchedWebview(driver, async () => {
+        if (++attempts < 3) throw emptyAlert;
+        return 'WEBVIEW_test';
+    });
+    assert.equal(context, 'WEBVIEW_test');
+    assert.equal(attempts, 3);
+    assert.equal(pauses, 2);
+
+    attempts = 0;
+    await assert.rejects(switchToRelaunchedWebview(driver, async () => {
+        attempts++;
+        throw emptyAlert;
+    }), error => error === emptyAlert);
+    assert.equal(attempts, 5);
+
+    for (const error of [new Error('unexpected alert open: {Alert text : warning}'), new Error('connection failed')]) {
+        attempts = 0;
+        await assert.rejects(switchToRelaunchedWebview(driver, async () => { attempts++; throw error; }), result => result === error);
+        assert.equal(attempts, 1);
+    }
 });
 
 test('seeded privacy flow checks settings before and after relaunch', async () => {
