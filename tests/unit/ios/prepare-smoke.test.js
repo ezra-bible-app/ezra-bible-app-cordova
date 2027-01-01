@@ -32,3 +32,11 @@ test('buildSmokeSeedSql clears stale annotation data', () => {
         assert.match(sql, new RegExp(`DELETE FROM ${table};`));
     }
 });
+
+test('buildSmokeChapterHtml contains deterministic John 1 chapter text', () => {
+    const { buildSmokeChapterHtml } = require('../../../scripts/ios/prepare-smoke');
+    const html = buildSmokeChapterHtml();
+    assert.match(html, /In the beginning was the Word/);
+    assert.match(html, /abs-verse-nr="51"/);
+    assert.equal((html.match(/class="verse-box/g) || []).length, 51);
+});

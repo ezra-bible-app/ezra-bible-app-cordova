@@ -102,6 +102,20 @@ function ensureKjvModule(udid, cacheDirectory) {
     fs.cpSync(cacheSword, sword, { recursive: true });
 }
 
+function buildSmokeChapterHtml() {
+    const verseText = {
+        1: 'In the beginning was the Word, and the Word was with God, and the Word was God.',
+        2: 'The same was in the beginning with God.',
+        3: 'All things were made by him; and without him was not any thing made that was made.'
+    };
+    let html = '';
+    for (let verse = 1; verse <= 51; verse++) {
+        const text = verseText[verse] || `Verse ${verse}`;
+        html += `<div class="verse-box verse-nr-${verse}" abs-verse-nr="${verse}" verse-bible-book-short="John"><a class="nav" name="verse-list-tabs-1 John 1:${verse}"></a><div class="verse-reference"><div class="verse-reference-content">1:${verse}</div></div><div class="verse-content"><div class="verse-text-and-tags"><div class="tag-box"></div><div class="verse-text-container"><div class="verse-text first-bible-text">${text}</div></div></div></div></div>`;
+    }
+    return html;
+}
+
 function main(argv) {
     const { values } = parseArgs({ args: argv, options: {
         udid: { type: 'string' }, app: { type: 'string' },
@@ -115,6 +129,21 @@ function main(argv) {
     const sqlite = sql => execFileSync('sqlite3', ['-bail', path.join(dataDirectory(values.udid), 'ezra.sqlite')],
         { input: sql, encoding: 'utf8' }).trim();
     sqlite(buildSmokeSeedSql());
+
+    writeJson(path.join(dataDirectory(values.udid), 'html-cache.json'), {
+        tabConfiguration: [{
+            textType: 'book',
+            book: 'John',
+            chapter: 1,
+            bookTitle: 'John',
+            referenceBookTitle: 'John',
+            bibleTranslationId: 'KJV',
+            secondBibleTranslationId: null,
+            location: null,
+            cachedText: buildSmokeChapterHtml()
+        }],
+        selectedTabIndex: 0
+    });
 
     const configFile = path.join(dataDirectory(values.udid), 'config.json');
     writeJson(configFile, {
@@ -137,4 +166,4 @@ if (require.main === module) {
     try { main(process.argv.slice(2)); } catch (error) { console.error(error.message); process.exitCode = 1; }
 }
 
-module.exports = { buildSmokeSeedSql, ensureDatabase, ensureKjvModule, dataDirectory, findAppBundle, readJson, writeJson };
+module.exports = { buildSmokeSeedSql, buildSmokeChapterHtml, ensureDatabase, ensureKjvModule, dataDirectory, findAppBundle, readJson, writeJson };
