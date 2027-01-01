@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { parseArgs } = require('util');
 const { parseOptions, screenshotSimulatorPrefix } = require('./screenshot');
+const { screenshotSetForPlatform, resolveScreenshot } = require('../shared/screenshot');
 
 const ROOT = path.resolve(__dirname, '../..');
 const OUTPUT = path.join(ROOT, 'screenshots');
@@ -37,6 +38,7 @@ function formatTimestamp(date) {
 
 /** Expands the set into one screenshot.js argument list per image. */
 function planRuns(set, { fresh = false, outputDirectory = OUTPUT, timestamp = formatTimestamp(new Date()) } = {}) {
+    set = screenshotSetForPlatform(set, 'ios');
     const runDirectory = path.join(outputDirectory, timestamp);
     for (const key of ['devices', 'languages', 'themes', 'screenshots']) {
         if (!Array.isArray(set[key]) || !set[key].length) throw new Error(`"${key}" must be a non-empty list`);
@@ -46,7 +48,8 @@ function planRuns(set, { fresh = false, outputDirectory = OUTPUT, timestamp = fo
     for (const device of set.devices) {
         for (const { locale, translation, translationLanguage, repository = 'CrossWire' } of set.languages) {
             for (const theme of set.themes) {
-                for (const shot of set.screenshots) {
+                for (const screenshot of set.screenshots) {
+                    const shot = resolveScreenshot(screenshot, device);
                     if (!/^[\w.-]+$/.test(shot.name || '')) throw new Error(`Invalid screenshot name "${shot.name}"`);
                     const deviceName = device.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '');
                     const output = path.join(runDirectory,
@@ -78,7 +81,7 @@ function main(argv) {
     const { values } = parseArgs({
         args: argv,
         options: {
-            set: { type: 'string', default: path.join(__dirname, 'screenshots.json') },
+            set: { type: 'string', default: path.join(__dirname, '..', 'screenshots.json') },
             'output-directory': { type: 'string', default: OUTPUT },
             fresh: { type: 'boolean', default: false }
         }

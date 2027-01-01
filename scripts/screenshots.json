@@ -1,0 +1,48 @@
+{
+  "devices": {
+    "android": [
+      "Pixel 9",
+      "Pixel 9 Pro",
+      "Pixel Tablet"
+    ],
+    "ios": [
+      "iPhone 17",
+      "iPhone 17 Pro Max",
+      "iPad Pro 13-inch (M5)"
+    ]
+  },
+  "languages": [
+    {
+      "locale": "en",
+      "translation": "NASB",
+      "translationLanguage": "English",
+      "repository": "Lockman Foundation"
+    }
+  ],
+  "themes": [
+    "light",
+    "dark"
+  ],
+  "screenshots": [
+    {
+      "name": "john-3",
+      "passage": "John.3",
+      "tags": "Love,Salvation",
+      "assign": "Love:John.3.16;Salvation:John.3.16,John.3.17",
+      "deviceOverrides": {
+        "Pixel Tablet": {
+          "additionalTags": "Light vs. Darkness",
+          "additionalAssign": "Light vs. Darkness:John.3.19,John.3.20,John.3.21"
+        },
+        "iPad Pro 13-inch (M5)": {
+          "additionalTags": "Light vs. Darkness",
+          "additionalAssign": "Light vs. Darkness:John.3.19,John.3.20,John.3.21"
+        }
+      },
+      "tagPanel": true,
+      "topVerse": "John.3.15",
+      "selectedVerse": "John.3.16",
+      "redLetters": false
+    }
+  ]
+}

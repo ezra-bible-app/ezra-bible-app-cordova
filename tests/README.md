@@ -67,13 +67,24 @@ replaces their tags and notes on each run and installs the translation from
 CrossWire on first use. Logs are written into the timestamped screenshot folder.
 
 `npm run screenshot:ios-set` generates every combination listed in
-`scripts/ios/screenshots.json` into `screenshots/`. Use `--output-directory`
+`scripts/screenshots.json` into `screenshots/`. Use `--output-directory`
 to choose a different output location. The iOS smoke workflow runs the set
 after a successful smoke test on pushes and pull requests to `master` and
 `development`, and on manual runs. It uploads images and screenshot logs as
 separate artifacts, using run-specific Simulators that it removes afterward.
 The runner needs the configured device types and compatible iOS runtimes, and
 network access to install the configured translation.
+
+The shared set has separate `devices.android` and `devices.ios` lists; languages,
+themes and screenshot entries apply to both platforms. A custom `--set` file can
+also use a flat `devices` list for a single platform.
+
+Each screenshot entry can specify `deviceOverrides` keyed by the exact device
+name. Override fields replace the common screenshot fields; `additionalTags`
+and `additionalAssign` append to `tags` and `assign` instead. Use the same
+comma-separated tags and semicolon-separated assignments as the common fields.
+The iPad and Android tablet configurations use this to add `Light vs. Darkness`
+to John 3:19-21 without changing the phone screenshots.
 
 ## Android screenshots
 
@@ -92,7 +103,7 @@ screencap`. Phones default to portrait and tablets to landscape;
 rotation and restores its previous settings afterward.
 
 `npm run screenshot:android-set` generates every combination listed in
-`scripts/android/screenshots.json` into `screenshots/`. CI uses one Pixel 6
+`scripts/screenshots.json` into `screenshots/`. CI uses one Pixel 6
 emulator: device names are labels, not different emulator models. For `Pixel
 Tablet`, the runner temporarily sets the display to 1600x2560 at 280 dpi,
 producing a 2560x1600 landscape capture with a tablet-sized layout. It restores

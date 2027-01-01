@@ -2,10 +2,14 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const { formatTimestamp, planRuns } = require('../../../scripts/ios/screenshot-set');
 const { parseOptions } = require('../../../scripts/ios/screenshot');
-const set = require('../../../scripts/ios/screenshots.json');
+const { planRuns: planAndroidRuns } = require('../../../scripts/android/screenshot-set');
+const { parseOptions: parseAndroidOptions } = require('../../../scripts/android/screenshot');
+const { screenshotSetForPlatform } = require('../../../scripts/shared/screenshot');
+const sharedSet = require('../../../scripts/screenshots.json');
+const set = screenshotSetForPlatform(sharedSet, 'ios');
 
 test('the tracked screenshot set is valid', () => {
-    const runs = planRuns(set, { fresh: true, outputDirectory: '/tmp/screenshots', timestamp: '2026-12-31_12-34-56' });
+    const runs = planRuns(sharedSet, { fresh: true, outputDirectory: '/tmp/screenshots', timestamp: '2026-12-31_12-34-56' });
     assert.equal(runs.length, set.devices.length * set.languages.length * set.themes.length * set.screenshots.length);
     for (const { args } of runs) parseOptions(args, ['en']);
     assert.equal(new Set(runs.map(run => run.output)).size, runs.length);
@@ -14,6 +18,10 @@ test('the tracked screenshot set is valid', () => {
     for (const run of runs) {
         const options = parseOptions(run.args, ['en']);
         assert.equal(options.orientation, run.args[run.args.indexOf('--device') + 1].startsWith('iPad') ? 'landscape' : 'portrait');
+        const tablet = options.device.startsWith('iPad');
+        assert.deepEqual(options.tags, tablet ? ['Love', 'Salvation', 'Light vs. Darkness'] : ['Love', 'Salvation']);
+        assert.deepEqual(options.assignments.filter(assignment => assignment.tag === 'Light vs. Darkness'),
+            tablet ? [19, 20, 21].map(verse => ({ tag: 'Light vs. Darkness', verse })) : []);
     }
     assert.ok(runs.every(run => run.args.includes('--scroll-to') && run.args.includes(set.screenshots[0].topVerse)));
     assert.ok(runs.every(run => run.args.includes('--selected-verse') && run.args.includes(set.screenshots[0].selectedVerse)));
@@ -34,6 +42,59 @@ test('a screenshot entry can override its inferred orientation', () => {
     assert.deepEqual(run.args.slice(run.args.indexOf('--orientation'), run.args.indexOf('--orientation') + 2),
         ['--orientation', 'portrait']);
     assert.equal(parseOptions(run.args, ['en']).orientation, 'portrait');
+});
+
+test('both platforms apply device-specific settings and append tags and assignments', () => {
+    const customSet = {
+        ...set,
+        devices: ['Phone', 'Tablet'],
+        themes: ['light'],
+        screenshots: [{ ...set.screenshots[0], deviceOverrides: {
+            Tablet: {
+                orientation: 'landscape',
+                additionalTags: 'Light vs. Darkness',
+                additionalAssign: 'Light vs. Darkness:John.3.19,John.3.20,John.3.21'
+            }
+        } }]
+    };
+    for (const [plan, parse] of [[planRuns, parseOptions], [planAndroidRuns, parseAndroidOptions]]) {
+        const [phone, tablet] = plan(customSet, { outputDirectory: '/tmp/screenshots', timestamp: 'test' })
+            .map(run => parse(run.args, ['en']));
+        assert.deepEqual(phone.tags, ['Love', 'Salvation']);
+        assert.deepEqual(tablet.tags, ['Love', 'Salvation', 'Light vs. Darkness']);
+        assert.deepEqual(tablet.assignments.filter(assignment => assignment.tag === 'Light vs. Darkness'),
+            [19, 20, 21].map(verse => ({ tag: 'Light vs. Darkness', verse })));
+        assert.equal(tablet.orientation, 'landscape');
+        assert.equal(phone.assignments.length, 3);
+    }
+});
+
+test('both platforms select their own devices from a shared set', () => {
+    const shared = { ...set, devices: { android: ['Pixel Tablet'], ios: ['iPad Pro 13-inch (M5)'] } };
+    const ios = planRuns(shared).map(run => parseOptions(run.args, ['en']));
+    const android = planAndroidRuns(shared).map(run => parseAndroidOptions(run.args, ['en']));
+    assert.equal(ios.length, set.themes.length * set.languages.length * set.screenshots.length);
+    assert.equal(android.length, ios.length);
+    assert.ok(ios.every(options => options.device === 'iPad Pro 13-inch (M5)'));
+    assert.ok(android.every(options => options.device === 'Pixel Tablet'));
+    assert.throws(() => planRuns({ ...shared, devices: { android: ['Pixel Tablet'] } }), /devices/);
+});
+
+test('device overrides can replace common fields without changing the source entry', () => {
+    const shot = {
+        ...set.screenshots[0],
+        deviceOverrides: { Tablet: { tags: 'Hope', assign: 'Hope:John.3.18', tagPanel: false } }
+    };
+    const customSet = { ...set, devices: ['Phone', 'Tablet'], themes: ['light'], screenshots: [shot] };
+    for (const [plan, parse] of [[planRuns, parseOptions], [planAndroidRuns, parseAndroidOptions]]) {
+        const [phone, tablet] = plan(customSet).map(run => parse(run.args, ['en']));
+        assert.deepEqual(phone.tags, ['Love', 'Salvation']);
+        assert.equal(phone.tagPanel, true);
+        assert.deepEqual(tablet.tags, ['Hope']);
+        assert.deepEqual(tablet.assignments, [{ tag: 'Hope', verse: 18 }]);
+        assert.equal(tablet.tagPanel, false);
+    }
+    assert.equal(shot.tags, 'Love,Salvation');
 });
 
 test('rejects unsafe names and empty lists', () => {

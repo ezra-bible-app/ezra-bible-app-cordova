@@ -2,6 +2,20 @@ const fs = require('fs');
 const path = require('path');
 const { parseArgs } = require('util');
 
+function screenshotSetForPlatform(set, platform) {
+    return Array.isArray(set.devices) ? set : { ...set, devices: set.devices?.[platform] };
+}
+
+function resolveScreenshot(shot, device) {
+    const overrides = shot.deviceOverrides?.[device] || {};
+    return {
+        ...shot,
+        ...overrides,
+        tags: [overrides.tags ?? shot.tags, overrides.additionalTags].filter(Boolean).join(','),
+        assign: [overrides.assign ?? shot.assign, overrides.additionalAssign].filter(Boolean).join(';')
+    };
+}
+
 function parseReference(reference, parts) {
     const match = /^([1-3]?[A-Za-z]+)\.([1-9]\d{0,2})(?:\.([1-9]\d{0,2}))?$/.exec(reference);
     if (!match || (match[3] !== undefined) !== (parts === 3)) {
@@ -173,6 +187,6 @@ function readJson(file, fallback) {
 }
 
 module.exports = {
-    parseReference, parseOptions, parseRenderedChapter, parseBookTitle, sqlString,
+    screenshotSetForPlatform, resolveScreenshot, parseReference, parseOptions, parseRenderedChapter, parseBookTitle, sqlString,
     addSelectedVerseClasses, hasSelectedVerseClass, getPngDimensions, buildSeedSql, readJson
 };

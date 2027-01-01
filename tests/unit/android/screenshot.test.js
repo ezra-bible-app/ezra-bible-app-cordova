@@ -12,7 +12,9 @@ const {
     preparePage, renderChapter, seedAnnotations, applyScreenshotLayout, WebView, withWebView
 } = require('../../../scripts/android/screenshot');
 const { planRuns } = require('../../../scripts/android/screenshot-set');
-const set = require('../../../scripts/android/screenshots.json');
+const { screenshotSetForPlatform } = require('../../../scripts/shared/screenshot');
+const sharedSet = require('../../../scripts/screenshots.json');
+const set = screenshotSetForPlatform(sharedSet, 'android');
 
 const locales = ['en', 'de'];
 const args = ['--passage', 'John.3', '--tags', 'Love,Salvation',
@@ -196,12 +198,16 @@ test('selects exactly one running emulator', () => {
 });
 
 test('plans Android screenshot sets', () => {
-    const runs = planRuns(set, { outputDirectory: '/tmp/screenshots', timestamp: 'test' });
+    const runs = planRuns(sharedSet, { outputDirectory: '/tmp/screenshots', timestamp: 'test' });
     assert.equal(runs.length, set.devices.length * set.languages.length * set.themes.length * set.screenshots.length);
     assert.equal(new Set(runs.map(run => run.output)).size, runs.length);
     for (const { args } of runs) {
         const options = parseOptions(args, locales);
-        assert.equal(options.orientation, options.device === 'Pixel Tablet' ? 'landscape' : 'portrait');
+        const tablet = options.device === 'Pixel Tablet';
+        assert.equal(options.orientation, tablet ? 'landscape' : 'portrait');
+        assert.deepEqual(options.tags, tablet ? ['Love', 'Salvation', 'Light vs. Darkness'] : ['Love', 'Salvation']);
+        assert.deepEqual(options.assignments.filter(assignment => assignment.tag === 'Light vs. Darkness'),
+            tablet ? [19, 20, 21].map(verse => ({ tag: 'Light vs. Darkness', verse })) : []);
     }
     assert.throws(() => planRuns({ ...set, screenshots: [{ name: '../x', passage: 'John.3' }] }), /Invalid screenshot name/);
 });
