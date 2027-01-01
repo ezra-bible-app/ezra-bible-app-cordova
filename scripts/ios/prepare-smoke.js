@@ -29,10 +29,12 @@ function sqlString(value) {
 function buildSmokeSeedSql(date = new Date()) {
     const now = sqlString(date.toISOString().replace('T', ' ').replace('Z', ' +00:00'));
     const johnId = 43;
+    // Ezra renders KJV John 1 with chapter-relative English verse IDs.
+    // These are verse numbers 1–3, not global absolute Bible verse numbers.
     const verses = [
-        { verse: 1, absolute: 26046, tags: ['Smoke test: Word'], note: 'Smoke test note on John 1:1' },
-        { verse: 2, absolute: 26047, tags: ['Smoke test: Word', 'Smoke test: Life'], note: null },
-        { verse: 3, absolute: 26048, tags: ['Smoke test: Life', 'Smoke test: Light'], note: 'Smoke test note on John 1:3' }
+        { verse: 1, absolute: 1, tags: ['Smoke test: Word'], note: 'Smoke test note on John 1:1' },
+        { verse: 2, absolute: 2, tags: ['Smoke test: Word', 'Smoke test: Life'], note: null },
+        { verse: 3, absolute: 3, tags: ['Smoke test: Life', 'Smoke test: Light'], note: 'Smoke test note on John 1:3' }
     ];
     const tags = ['Smoke test: Word', 'Smoke test: Life', 'Smoke test: Light'];
     const sql = ['BEGIN;',

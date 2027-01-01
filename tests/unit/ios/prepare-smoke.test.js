@@ -10,9 +10,10 @@ test('buildSmokeSeedSql creates the iOS smoke tags, assignments and notes', () =
     assert.match(sql, /Smoke test: Light/);
     assert.match(sql, /Smoke test note on John 1:1/);
     assert.match(sql, /Smoke test note on John 1:3/);
-    assert.match(sql, /26046/);
-    assert.match(sql, /26047/);
-    assert.match(sql, /26048/);
+    assert.doesNotMatch(sql, /26046|26047|26048/);
+    assert.match(sql, /VALUES \(1, 43, 1, 1, 1, 1\)/);
+    assert.match(sql, /VALUES \(2, 43, 1, 2, 2, 2\)/);
+    assert.match(sql, /VALUES \(3, 43, 1, 3, 3, 3\)/);
 });
 
 test('iOS workflow caches and preseeds KJV smoke state', () => {
