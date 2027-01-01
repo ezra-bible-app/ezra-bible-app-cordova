@@ -88,23 +88,20 @@ final class EzraScreenshotUITests: XCTestCase {
     // The app caches the rendered chapter once it is scrolled or a verse is selected.
     func testRenderPassage() {
         guard let webView = launch(), let firstVerse = waitForChapter(in: webView) else { return }
-        Thread.sleep(forTimeInterval: 5)
         let start = webView.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
         start.press(
             forDuration: 0.1,
             thenDragTo: webView.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)),
             withVelocity: .slow, thenHoldForDuration: 0.1
         )
-        Thread.sleep(forTimeInterval: 2)
         // Short chapters cannot scroll, so also select the first verse.
         firstVerse.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
             .withOffset(CGVector(dx: 60, dy: 0)).tap()
-        Thread.sleep(forTimeInterval: 5)
     }
 
     func testCapture() {
         guard let webView = launch(), waitForChapter(in: webView) != nil else { return }
-        Thread.sleep(forTimeInterval: 5)
+        let webViewFrame = webView.frame
 
         for verse in parameters.verses where !verse.tags.isEmpty {
             let reference = webView.staticTexts[verse.label].firstMatch
@@ -114,7 +111,7 @@ final class EzraScreenshotUITests: XCTestCase {
             }
             let top = reference.frame.minY
             let next = verse.nextLabel.map { webView.staticTexts[$0].firstMatch }
-            let bottom = next.map { $0.frame.minY } ?? webView.frame.maxY
+            let bottom = next.map { $0.frame.minY } ?? webViewFrame.maxY
             for tag in verse.tags {
                 let candidates = webView.staticTexts.matching(identifier: tag).allElementsBoundByIndex
                 guard candidates.contains(where: { candidate in
@@ -141,10 +138,8 @@ final class EzraScreenshotUITests: XCTestCase {
                 XCTFail("Tag panel did not open")
                 return
             }
-            Thread.sleep(forTimeInterval: 3)
         }
 
-        Thread.sleep(forTimeInterval: 2)
         let image = XCUIScreen.main.screenshot().image
         let format = UIGraphicsImageRendererFormat()
         format.scale = image.scale

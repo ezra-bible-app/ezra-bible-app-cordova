@@ -21,15 +21,17 @@ final class EzraSmokeUITests: XCTestCase {
     }
 
     override func tearDownWithError() throws {
-        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        screenshot.name = "Ezra app screen"
-        screenshot.lifetime = .keepAlways
-        add(screenshot)
+        if (testRun?.totalFailureCount ?? 0) > 0 {
+            let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            screenshot.name = "Ezra app screen"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
 
-        let hierarchy = XCTAttachment(string: app.debugDescription)
-        hierarchy.name = "Ezra accessibility hierarchy"
-        hierarchy.lifetime = .keepAlways
-        add(hierarchy)
+            let hierarchy = XCTAttachment(string: app.debugDescription)
+            hierarchy.name = "Ezra accessibility hierarchy"
+            hierarchy.lifetime = .keepAlways
+            add(hierarchy)
+        }
         try super.tearDownWithError()
     }
 
