@@ -93,6 +93,44 @@ comma-separated tags and semicolon-separated assignments as the common fields.
 The iPad and Android tablet configurations use this to add `Light vs. Darkness`
 to John 3:19-21 without changing the phone screenshots.
 
+### iOS test performance
+
+The iOS smoke and screenshot workflows avoid repeated work where the assertions
+remain as strong as before:
+
+- The screenshot set builds the XCTest target once and installs it on its
+  devices, rather than rebuilding for every image.
+- Compatible light/dark variants reuse one rendered chapter within a set. The
+  cache key covers device, runtime, orientation, locale, translation, module
+  language, repository, passage, red-letter setting, tags, assignments, scroll
+  position, selected verse and tag-panel state. Theme and output path do not
+  invalidate it. Each image still runs the capture, tag, selection and orientation
+  assertions. A missing or malformed cache entry falls back to a fresh render.
+- XCTest waits for element and application state instead of sleeping for fixed
+  delays before rendering or capture. Teardown screenshots and accessibility
+  hierarchies are retained only for failing smoke and screenshot tests.
+- Smoke and screenshot assertions cache fixed WebView frames and batch static-text
+  snapshots per verse. This reduces repeated WebKit accessibility lookups while
+  preserving the same geometry and hittability checks.
+- Module, privacy, navigation and book-selection loops stop early once their
+  controls become hittable instead of continuing through the full swipe budget.
+
+`--skip-build` is available for a single screenshot invocation and reuses the
+app/XCTest products from the configured DerivedData directory; use it only after
+changing neither frontend, native dependencies nor tracked XCTest sources.
+A screenshot set already supplies one temporary shared DerivedData directory
+and cache to every run in that set.
+
+Measurements are evidence, not guarantees: a representative iPhone run reduced
+`testRenderPassage` from 24.9–52.9 s in earlier recorded runs to about 13–17 s
+after removing fixed sleeps, and `testCapture` from 41.8–50.2 s to about 34 s
+in one run. These runs used different Simulator states and do not establish a
+controlled regression. Earlier smoke timings ranged from 817 s to 895 s, including
+one run that overlapped a screenshot set, so smoke timing requires a clean,
+single-workload comparison. App relaunches between screenshot test methods remain
+useful because they isolate rendered cache, SQLite, theme and selection state;
+reusing app state has not been treated as safe enough to replace that isolation.
+
 ## Android screenshots
 
 After building the Android debug APK, start exactly one disposable emulator and generate a screenshot with:
