@@ -23,6 +23,7 @@ const { createRequire } = require('node:module');
 const { parseArgs } = require('node:util');
 const { switchToWebview } = require('../shared/appium-context');
 const { findExisting, checkChapter, checkAnnotations } = require('../shared/appium-assertions');
+const { chapterFixture } = require('../scenarios.json');
 
 const ROOT = path.resolve(__dirname, '../..');
 const PACKAGE = 'net.ezrabibleapp.cordova';
@@ -83,8 +84,25 @@ async function switchToRelaunchedWebview(driver, switchWebview = switchToWebview
     }
 }
 
-async function verifyVisibleAndRelaunch(driver, checks = { checkChapter, checkAnnotations }, emit = console.log) {
+async function prepareSeededChapter(driver) {
+    const closeSelector = '.module-assistant-dialog .ui-dialog-titlebar-close';
+    const verseSelector = '.verse-box[abs-verse-nr="1"] .first-bible-text';
+    await driver.waitUntil(async () => {
+        const close = await driver.$(closeSelector);
+        if (await close.isExisting() && await close.isDisplayed()) {
+            await close.click();
+            return true;
+        }
+        for (const verse of await driver.$$(verseSelector)) {
+            if ((await verse.getText()).includes(chapterFixture.verseText)) return true;
+        }
+        return false;
+    }, { timeout: 120000, timeoutMsg: 'Neither the module assistant nor John 1:1 became visible' });
+}
+
+async function verifyVisibleAndRelaunch(driver, checks = { checkChapter, checkAnnotations }, emit = console.log, prepareChapter = async () => {}) {
     await switchToWebview(driver);
+    await prepareChapter(driver);
     await checks.checkChapter(driver);
     emit('EZRA_SMOKE_PASS john-1');
     await checks.checkAnnotations(driver);
@@ -93,6 +111,7 @@ async function verifyVisibleAndRelaunch(driver, checks = { checkChapter, checkAn
     await driver.executeScript('mobile: terminateApp', [{ appId: PACKAGE }]);
     await driver.executeScript('mobile: activateApp', [{ appId: PACKAGE }]);
     await switchToRelaunchedWebview(driver);
+    await prepareChapter(driver);
     await checks.checkChapter(driver);
     await checks.checkAnnotations(driver);
     emit('EZRA_SMOKE_PASS annotations-relaunch');
@@ -173,7 +192,7 @@ async function main(argv) {
             }
             console.log('EZRA_SMOKE_PASS kjv-present');
         }
-        await verifyVisibleAndRelaunch(driver);
+        await verifyVisibleAndRelaunch(driver, undefined, undefined, values.seeded ? prepareSeededChapter : undefined);
         checkForCrashes(serial);
         console.log('Android Appium chapter and annotations passed before and after relaunch.');
     } finally {
@@ -190,4 +209,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { findEmulator, checkForCrashes, switchToRelaunchedWebview, verifyVisibleAndRelaunch, verifySeededPrivacy };
+module.exports = { findEmulator, checkForCrashes, switchToRelaunchedWebview, prepareSeededChapter, verifyVisibleAndRelaunch, verifySeededPrivacy };

@@ -20,7 +20,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
-const { findEmulator, checkForCrashes, switchToRelaunchedWebview, verifyVisibleAndRelaunch, verifySeededPrivacy } = require('../../android/appium-smoke');
+const { findEmulator, checkForCrashes, switchToRelaunchedWebview, prepareSeededChapter, verifyVisibleAndRelaunch, verifySeededPrivacy } = require('../../android/appium-smoke');
 const { verifyResults } = require('../../smoke-contract');
 const contract = require('../../scenarios.json');
 
@@ -36,6 +36,40 @@ test('Android Appium checks crash logs after relaunch', () => {
     checkForCrashes('emulator-5554', (command, args) => { argumentsSeen = [command, ...args]; return 'other package'; });
     assert.deepEqual(argumentsSeen, ['adb', '-s', 'emulator-5554', 'logcat', '-b', 'crash', '-d']);
     assert.throws(() => checkForCrashes('emulator-5554', () => 'net.ezrabibleapp.cordova crash'), /app crashed/);
+});
+
+test('seeded Android closes the module assistant or proceeds when the chapter is visible', async () => {
+    let closed = 0;
+    let assistantVisible = true;
+    const driver = {
+        waitUntil: async callback => assert.equal(await callback(), true),
+        $: async selector => {
+            assert.equal(selector, '.module-assistant-dialog .ui-dialog-titlebar-close');
+            return { isExisting: async () => true, isDisplayed: async () => assistantVisible,
+                click: async () => { closed++; assistantVisible = false; } };
+        },
+        $$: async () => [{ getText: async () => contract.chapterFixture.verseText }]
+    };
+    await prepareSeededChapter(driver);
+    await prepareSeededChapter(driver);
+    assert.equal(closed, 1);
+});
+
+test('seeded Android preparation does not pass when neither assistant nor chapter is visible', async () => {
+    const driver = {
+        waitUntil: async callback => { if (!await callback()) throw new Error('timed out'); },
+        $: async () => ({ isExisting: async () => false }),
+        $$: async () => [{ getText: async () => '' }]
+    };
+    await assert.rejects(prepareSeededChapter(driver), /timed out/);
+});
+
+test('assistant preparation failure does not emit a chapter marker', async () => {
+    const markers = [];
+    const driver = { getContexts: async () => ['NATIVE_APP', 'WEBVIEW_test'], switchContext: async () => {} };
+    await assert.rejects(verifyVisibleAndRelaunch(driver, undefined, marker => markers.push(marker),
+        async () => { throw new Error('assistant close failed'); }), /assistant close failed/);
+    assert.deepEqual(markers, []);
 });
 
 test('Android retries only the empty alert seen while attaching after relaunch', async () => {
@@ -95,10 +129,10 @@ test('Android Appium checks the fixture on both sides of a relaunch', async () =
         executeScript: async command => calls.push(command)
     };
     const checks = { checkChapter: async () => calls.push('chapter'), checkAnnotations: async () => calls.push('annotations') };
-    await verifyVisibleAndRelaunch(driver, checks, marker => calls.push(marker));
-    assert.deepEqual(calls, ['WEBVIEW_net.ezrabibleapp.cordova', 'chapter', 'EZRA_SMOKE_PASS john-1',
+    await verifyVisibleAndRelaunch(driver, checks, marker => calls.push(marker), async () => calls.push('prepare'));
+    assert.deepEqual(calls, ['WEBVIEW_net.ezrabibleapp.cordova', 'prepare', 'chapter', 'EZRA_SMOKE_PASS john-1',
         'annotations', 'EZRA_SMOKE_PASS annotations-visible', 'NATIVE_APP', 'mobile: terminateApp',
-        'mobile: activateApp', 'WEBVIEW_net.ezrabibleapp.cordova', 'chapter', 'annotations',
+        'mobile: activateApp', 'WEBVIEW_net.ezrabibleapp.cordova', 'prepare', 'chapter', 'annotations',
         'EZRA_SMOKE_PASS annotations-relaunch']);
 });
 

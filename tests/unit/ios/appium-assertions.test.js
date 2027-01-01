@@ -83,3 +83,12 @@ test('Appium chapter assertion waits for a visible matching verse', async () => 
     await checkChapterAndAnnotations(driver);
     assert.equal(attempts, 2);
 });
+
+test('Appium chapter assertion reports the underlying WebDriver failure', async () => {
+    const driver = fixtureDriver();
+    const failure = new Error('unexpected alert open: {Alert text : }');
+    driver.$$ = async () => { throw failure; };
+    driver.waitUntil = async callback => callback();
+    await assert.rejects(checkChapterAndAnnotations(driver), error =>
+        error.cause === failure && error.message.includes(failure.message));
+});

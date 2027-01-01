@@ -40,7 +40,7 @@ async function checkChapter(driver) {
             return false;
         }, { timeout: 120000, timeoutMsg: 'Timed out waiting for visible John 1:1 text' });
     } catch (error) {
-        throw new Error(`Expected visible John 1:1 text; last observed: ${JSON.stringify(observed)}`, { cause: error });
+        throw new Error(`Expected visible John 1:1 text; last observed: ${JSON.stringify(observed)}; wait failed: ${error.message}`, { cause: error });
     }
 }
 
