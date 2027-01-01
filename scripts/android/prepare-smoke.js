@@ -89,7 +89,7 @@ function prepare(argv, execute = execFileSync) {
             execute('curl', ['-fL', '--retry', '3', '-o', download, KJV_URL], { stdio: 'inherit' });
             fs.copyFileSync(download, archive);
         }
-        const sword = path.join(directory, '.sword');
+        const sword = path.join(directory, 'sword');
         fs.mkdirSync(sword);
         execute('unzip', ['-q', archive, '-d', sword]);
         for (const relativePath of ['mods.d/kjv.conf', 'modules/texts/ztext/kjv/nt.bzz']) {

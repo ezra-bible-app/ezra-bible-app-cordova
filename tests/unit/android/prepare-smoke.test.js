@@ -64,6 +64,43 @@ test('Android fixture refuses an installed app before touching device data', con
     assert.equal(calls.length, 2);
 });
 
+test('Android fixture transfers KJV in the native Android SWORD directory', context => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ezra-android-sword-test-'));
+    context.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    const apk = path.join(directory, 'app.apk');
+    fs.writeFileSync(apk, 'apk');
+    fs.writeFileSync(path.join(directory, 'KJV.zip'), 'archive');
+    let transferred = false;
+    const execute = (command, args, options = {}) => {
+        if (command === 'adb') {
+            if (args[0] === 'devices') return 'List of devices attached\nemulator-5554\tdevice\n';
+            if (args.includes('exec-in')) {
+                execFileSync('tar', ['-xf', '-', '-C', directory], { input: options.input });
+                transferred = true;
+            }
+            return '';
+        }
+        if (command === 'unzip' && args[0] === '-Z1') return 'assets/www/nodejs-project/ezra.sqlite\n';
+        if (command === 'unzip' && args[0] === '-p') return Buffer.from('database template');
+        if (command === 'sqlite3') return '';
+        if (command === 'unzip' && args[0] === '-q') {
+            for (const file of ['mods.d/kjv.conf', 'modules/texts/ztext/kjv/nt.bzz']) {
+                const target = path.join(args[3], file);
+                fs.mkdirSync(path.dirname(target), { recursive: true });
+                fs.writeFileSync(target, 'fixture');
+            }
+            return '';
+        }
+        return execFileSync(command, args, options);
+    };
+    prepare(['--apk', apk, '--module-cache', directory], execute);
+    assert.equal(transferred, true);
+    for (const file of ['mods.d/kjv.conf', 'modules/texts/ztext/kjv/nt.bzz']) {
+        assert.equal(fs.readFileSync(path.join(directory, 'ezra/sword', file), 'utf8'), 'fixture');
+    }
+    assert.equal(fs.existsSync(path.join(directory, 'ezra/.sword')), false);
+});
+
 test('Android fixture seeds the APK database and transfers its archive', {
     skip: spawnSync('sqlite3', ['-version']).status !== 0
 }, context => {
@@ -104,6 +141,6 @@ test('Android fixture seeds the APK database and transfers its archive', {
     const tags = execFileSync('sqlite3', [path.join(fixture, 'ezra.sqlite'), 'SELECT COUNT(*) FROM Tags;'], { encoding: 'utf8' }).trim();
     assert.equal(tags, '3');
     assert.equal(JSON.parse(fs.readFileSync(path.join(fixture, 'config.json'))).sendCrashReports, false);
-    assert.ok(fs.existsSync(path.join(fixture, '.sword/mods.d/kjv.conf')));
+    assert.ok(fs.existsSync(path.join(fixture, 'sword/mods.d/kjv.conf')));
     assert.ok(calls.some(args => args.includes('exec-in')));
 });

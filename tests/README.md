@@ -82,6 +82,8 @@ mode does not test the Android module installer or annotation writes and uses a
 seeded HTML cache. Its first-run privacy checks still use the UI and verify the
 stored settings. The `kjv-present` marker denotes seeded files being present,
 not an installation performed by the app.
+Android seeds and checks modules under `files/ezra/sword`, the native Android
+SWORD directory, rather than the `.sword` directory used on iOS.
 
 Run the host-side checks with `node --test tests/unit/*/*.test.js`.
 They do not replace device or Simulator runs.

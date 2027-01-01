@@ -189,7 +189,7 @@ async function main(argv) {
             };
             await verifySeededPrivacy(driver, readSettings);
             for (const file of ['mods.d/kjv.conf', 'modules/texts/ztext/kjv/nt.bzz']) {
-                adb(['shell', 'run-as', PACKAGE, 'test', '-s', `files/ezra/.sword/${file}`]);
+                adb(['shell', 'run-as', PACKAGE, 'test', '-s', `files/ezra/sword/${file}`]);
             }
             console.log('EZRA_SMOKE_PASS kjv-present');
         }
