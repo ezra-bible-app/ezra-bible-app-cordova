@@ -47,10 +47,16 @@ jobs:
         run: |
           npm install -g cordova@13.0.0
           npm install --ignore-scripts --no-package-lock --no-audit --no-fund
+          mkdir -p "${RUNNER_TEMP}/ezra-appium"
+          cd "${RUNNER_TEMP}/ezra-appium"
+          npm init -y >/dev/null
+          npm install --ignore-scripts --no-audit --no-fund appium@3.1.2 appium-xcuitest-driver@10.18.1
           test -f node_modules/yaml/dist/doc/directives.js
+          test -f node_modules/appium/build/lib/main.js
           test -f node_modules/appium-xcuitest-driver/package.json
           npx appium --version
           npx appium driver list --installed
+          cd "$GITHUB_WORKSPACE"
 
       - name: Prepare iOS platform
         run: ./build.sh -c -p ios
@@ -150,9 +156,8 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p smoke-test-output
-          npx appium driver install xcuitest
-          npx appium driver list --installed
-          npm run smoke:ios:appium -- --udid "$IOS_UDID" --app "$IOS_APP" 2>&1 | tee smoke-test-output/ios-smoke.log
+          EZRA_APPIUM_HOME="${RUNNER_TEMP}/ezra-appium" "${RUNNER_TEMP}/ezra-appium/node_modules/.bin/appium" driver list --installed
+          EZRA_APPIUM_HOME="${RUNNER_TEMP}/ezra-appium" npm run smoke:ios:appium -- --udid "$IOS_UDID" --app "$IOS_APP" 2>&1 | tee smoke-test-output/ios-smoke.log
           node tests/smoke-contract.js ios smoke-test-output/ios-smoke.log
 
       - name: Generate iOS screenshot set

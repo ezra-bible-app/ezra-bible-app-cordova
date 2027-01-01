@@ -51,7 +51,9 @@ test('iOS workflow uses lockless install and verifies Appium packages', () => {
     const workflow = fs.readFileSync(path.join(root, '.github/workflows/ios-smoke-test.yml'), 'utf8');
     assert.match(workflow, /npm install --ignore-scripts --no-package-lock/);
     assert.match(workflow, /yaml\/dist\/doc\/directives\.js/);
-    assert.match(workflow, /npx appium driver list --installed/);
+    assert.match(workflow, /ezra-appium/);
+    assert.match(workflow, /EZRA_APPIUM_HOME/);
+    assert.match(workflow, /node_modules\/\.bin\/appium.*driver list --installed/);
     assert.match(workflow, /appium-xcuitest-driver\/package\.json/);
 });
 

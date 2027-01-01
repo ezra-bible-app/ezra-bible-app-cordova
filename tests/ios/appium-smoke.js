@@ -61,17 +61,18 @@ async function run(argv) {
 
     const port = Number(values.port);
     fs.mkdirSync(path.join(ROOT, 'smoke-test-output'), { recursive: true });
+    const appiumHome = process.env.EZRA_APPIUM_HOME ? path.resolve(process.env.EZRA_APPIUM_HOME) : ROOT;
     for (const required of [
         'node_modules/appium/build/lib/main.js',
         'node_modules/appium-xcuitest-driver/package.json',
         'node_modules/yaml/dist/doc/directives.js'
     ]) {
-        if (!fs.existsSync(path.join(ROOT, required))) {
+        if (!fs.existsSync(path.join(appiumHome, required))) {
             throw new Error(`Incomplete Appium installation: missing ${required}`);
         }
     }
     const log = fs.openSync(path.join(ROOT, 'smoke-test-output/appium.log'), 'a');
-    const appium = spawn(process.execPath, [path.join(ROOT, 'node_modules/appium/build/lib/main.js'),
+    const appium = spawn(process.execPath, [path.join(appiumHome, 'node_modules/appium/build/lib/main.js'),
         'server', '--address', '127.0.0.1', '--port', String(port), '--base-path', '/'],
         { cwd: ROOT, stdio: ['ignore', log, log] });
 
