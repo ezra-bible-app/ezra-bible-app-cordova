@@ -43,6 +43,24 @@
       "topVerse": "John.3.15",
       "selectedVerse": "John.3.16",
       "redLetters": false
+    },
+    {
+      "name": "john-3-tablet-portrait",
+      "devices": [
+        "Pixel Tablet",
+        "iPad Pro 13-inch (M5)"
+      ],
+      "themes": [
+        "light"
+      ],
+      "orientation": "portrait",
+      "passage": "John.3",
+      "tags": "Love,Salvation",
+      "assign": "Love:John.3.16;Salvation:John.3.16,John.3.17",
+      "tagPanel": true,
+      "topVerse": "John.3.15",
+      "selectedVerse": "John.3.16",
+      "redLetters": false
     }
   ]
 }

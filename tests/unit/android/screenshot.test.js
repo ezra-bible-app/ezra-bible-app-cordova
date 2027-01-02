@@ -217,11 +217,11 @@ test('selects exactly one running emulator', () => {
 
 test('plans Android screenshot sets', () => {
     const runs = planRuns(sharedSet, { outputDirectory: '/tmp/screenshots', timestamp: 'test' });
-    assert.equal(runs.length, set.devices.length * set.languages.length * set.themes.length * set.screenshots.length);
+    assert.equal(runs.length, set.devices.length * set.languages.length * set.themes.length + 1);
     assert.equal(new Set(runs.map(run => run.output)).size, runs.length);
-    for (const { args } of runs) {
+    for (const { args, output } of runs) {
         const options = parseOptions(args, locales);
-        const tablet = options.device === 'Pixel Tablet';
+        const tablet = options.device === 'Pixel Tablet' && !output.endsWith('-tablet-portrait.png');
         assert.equal(options.orientation, tablet ? 'landscape' : 'portrait');
         assert.deepEqual(options.tags, tablet ? ['Love', 'Salvation', 'Light vs. Darkness'] : ['Love', 'Salvation']);
         assert.deepEqual(options.assignments.filter(assignment => assignment.tag === 'Light vs. Darkness'),

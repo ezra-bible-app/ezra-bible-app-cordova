@@ -28,15 +28,15 @@ const set = screenshotSetForPlatform(sharedSet, 'ios');
 
 test('the tracked screenshot set is valid', () => {
     const runs = planRuns(sharedSet, { fresh: true, outputDirectory: '/tmp/screenshots', timestamp: '2026-12-31_12-34-56' });
-    assert.equal(runs.length, set.devices.length * set.languages.length * set.themes.length * set.screenshots.length);
+    assert.equal(runs.length, set.devices.length * set.languages.length * set.themes.length + 1);
     for (const { args } of runs) parseOptions(args, ['en']);
     assert.equal(new Set(runs.map(run => run.output)).size, runs.length);
     assert.equal(runs.filter(run => run.args.includes('--reset')).length, set.devices.length);
     assert.equal(runs.filter(run => !run.args.includes('--skip-build')).length, 1);
     for (const run of runs) {
         const options = parseOptions(run.args, ['en']);
-        assert.equal(options.orientation, run.args[run.args.indexOf('--device') + 1].startsWith('iPad') ? 'landscape' : 'portrait');
-        const tablet = options.device.startsWith('iPad');
+        const tablet = options.device.startsWith('iPad') && !run.output.endsWith('-tablet-portrait.png');
+        assert.equal(options.orientation, tablet ? 'landscape' : 'portrait');
         assert.deepEqual(options.tags, tablet ? ['Love', 'Salvation', 'Light vs. Darkness'] : ['Love', 'Salvation']);
         assert.deepEqual(options.assignments.filter(assignment => assignment.tag === 'Light vs. Darkness'),
             tablet ? [19, 20, 21].map(verse => ({ tag: 'Light vs. Darkness', verse })) : []);
@@ -50,7 +50,8 @@ test('the tracked screenshot set is valid', () => {
 });
 
 test('the tracked light and dark screenshots share one render per device', () => {
-    const runs = planRuns(sharedSet).map(run => parseOptions(run.args, ['en']));
+    const runs = planRuns(sharedSet).filter(run => run.output.endsWith('-john-3.png'))
+        .map(run => parseOptions(run.args, ['en']));
     for (const device of set.devices) {
         const variants = runs.filter(options => options.device === device);
         assert.equal(variants.length, 2);
@@ -98,14 +99,29 @@ test('both platforms apply device-specific settings and append tags and assignme
 });
 
 test('both platforms select their own devices from a shared set', () => {
-    const shared = { ...set, devices: { android: ['Pixel Tablet'], ios: ['iPad Pro 13-inch (M5)'] } };
+    const shared = { ...set, screenshots: [set.screenshots[0]], devices: { android: ['Pixel Tablet'], ios: ['iPad Pro 13-inch (M5)'] } };
     const ios = planRuns(shared).map(run => parseOptions(run.args, ['en']));
     const android = planAndroidRuns(shared).map(run => parseAndroidOptions(run.args, ['en']));
-    assert.equal(ios.length, set.themes.length * set.languages.length * set.screenshots.length);
+    assert.equal(ios.length, set.themes.length * set.languages.length);
     assert.equal(android.length, ios.length);
     assert.ok(ios.every(options => options.device === 'iPad Pro 13-inch (M5)'));
     assert.ok(android.every(options => options.device === 'Pixel Tablet'));
     assert.throws(() => planRuns({ ...shared, devices: { android: ['Pixel Tablet'] } }), /devices/);
+});
+
+test('the tracked portrait tablet variant is planned on both platforms', () => {
+    for (const [plan, parse, device] of [
+        [planRuns, parseOptions, 'iPad Pro 13-inch (M5)'],
+        [planAndroidRuns, parseAndroidOptions, 'Pixel Tablet']
+    ]) {
+        const runs = plan(sharedSet).filter(run => run.output.endsWith('-john-3-tablet-portrait.png'));
+        assert.equal(runs.length, 1);
+        const options = parse(runs[0].args, ['en']);
+        assert.equal(options.device, device);
+        assert.equal(options.orientation, 'portrait');
+        assert.equal(options.theme, 'light');
+        assert.equal(options.tagPanel, true);
+    }
 });
 
 test('device overrides can replace common fields without changing the source entry', () => {

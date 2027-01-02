@@ -3,8 +3,9 @@
 The screenshot tools capture the Cordova app on iOS Simulators and Android
 emulators. They prepare a Bible chapter, translation, tags and assignments, then
 capture a PNG. The tracked set in [screenshots.json](../scripts/screenshots.json)
-currently generates John 3 with tags in light and dark themes. It does not yet
-configure note, tagged-verse-list, search-chart or installation-assistant scenes.
+currently generates John 3 with tags in light and dark themes, plus a light
+portrait-tablet variant. It does not yet configure note, tagged-verse-list,
+search-chart or installation-assistant scenes.
 Screenshot generation is separate from the [smoke tests](README.md).
 
 ## Safety and prerequisites
