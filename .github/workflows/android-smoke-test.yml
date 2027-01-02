@@ -56,7 +56,8 @@ jobs:
 
       - uses: actions/setup-node@v5
         with:
-          node-version-file: ezra-bible-app/.nvmrc
+          # node-bible-sync does not build with Node 24 on the Ubuntu runner.
+          node-version: 22.22.2
           package-manager-cache: false
 
       - uses: actions/setup-java@v6
