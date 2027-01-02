@@ -68,6 +68,9 @@ On startup, the Android integration runner retries once if logcat confirms Andro
 the app because the Google Play Services font provider died. The Appium runner
 does the same for each relaunch, repeating the subsequent UI assertions. Other
 failures are not retried, and pass markers are emitted only after assertions succeed.
+When attaching to a relaunched WebView, Appium retries Cordova's empty `gap_init`
+startup prompt up to four times. Chromedriver may report it either with an empty
+`Alert text` field or as bare `unexpected alert open`; non-empty alerts still fail.
 
 For local Android integration verification, set `EZRA_APPIUM_HOME` to an isolated npm
 package containing Appium 3.1.2, UiAutomator2 5.0.7 and WebdriverIO 9.24.0.

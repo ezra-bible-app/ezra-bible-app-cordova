@@ -78,7 +78,10 @@ async function switchToRelaunchedWebview(driver, switchWebview = switchToWebview
         try {
             return await switchWebview(driver);
         } catch (error) {
-            if (attempt === 5 || !/unexpected alert open:\s*\{Alert text\s*:\s*\}/i.test(error.message)) throw error;
+            const emptyAlert = /unexpected alert open:\s*\{Alert text\s*:\s*\}/i.test(error.message);
+            // Chromedriver can omit the empty gap_init prompt's alert-text field.
+            const bareAlert = /unexpected alert open\s*(?:\(Session info:[^\r\n]*\))?(?:\s*when running "context" with method "POST")?\s*$/i.test(error.message);
+            if (attempt === 5 || !(emptyAlert || bareAlert)) throw error;
             console.warn(`Empty alert while attaching to relaunched WebView; retrying (${attempt}/4)`);
             await driver.pause(1000);
         }

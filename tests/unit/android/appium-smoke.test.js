@@ -109,10 +109,39 @@ test('Android retries only the empty alert seen while attaching after relaunch',
     }), error => error === emptyAlert);
     assert.equal(attempts, 5);
 
-    for (const error of [new Error('unexpected alert open: {Alert text : warning}'), new Error('connection failed')]) {
+    for (const error of [new Error('unexpected alert open: {Alert text : warning}'),
+        new Error('unexpected alert open: warning'), new Error('unexpected alert open\nwarning'), new Error('connection failed')]) {
         attempts = 0;
         await assert.rejects(switchToRelaunchedWebview(driver, async () => { attempts++; throw error; }), result => result === error);
         assert.equal(attempts, 1);
+    }
+});
+
+test('Android retries the bare alert format reported by Chromedriver during context attachment', async () => {
+    for (const message of [
+        'unexpected alert open',
+        'unknown error: WebDriverError: unexpected alert open\n  (Session info: chrome=113.0.5672.136) when running "context" with method "POST"'
+    ]) {
+        const error = new Error(message);
+        let attempts = 0;
+        let pauses = 0;
+        const driver = { pause: async () => { pauses++; } };
+        const context = await switchToRelaunchedWebview(driver, async () => {
+            if (++attempts === 1) throw error;
+            return 'WEBVIEW_test';
+        });
+        assert.equal(context, 'WEBVIEW_test');
+        assert.equal(attempts, 2);
+        assert.equal(pauses, 1);
+
+        attempts = 0;
+        pauses = 0;
+        await assert.rejects(switchToRelaunchedWebview(driver, async () => {
+            attempts++;
+            throw error;
+        }), result => result === error);
+        assert.equal(attempts, 5);
+        assert.equal(pauses, 4);
     }
 });
 
