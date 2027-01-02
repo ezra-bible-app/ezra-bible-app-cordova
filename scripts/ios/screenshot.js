@@ -33,6 +33,10 @@ const TEST_CLASS = `${SCHEME}/EzraScreenshotUITests`;
 const USAGE = `Usage: npm run screenshot:ios -- --passage John.3 [options]
   --tags "Love,Salvation"
   --assign "Love:John.3.16;Salvation:John.3.16,John.3.17"
+    --notes '[{"reference":"John.3.16","text":"A note"}]'
+    --scene passage|tagged-verses|search-chart|installation-assistant
+    --list-tag Love               Tag to display in tagged-verses
+    --search-term love            Whole-Bible search for search-chart
   --device "iPhone 17"          Simulator device type
     --orientation portrait|landscape  Default: landscape for iPad, portrait otherwise
   --runtime 26.2                iOS version (default: newest below 27)
@@ -57,8 +61,33 @@ function parseOptions(argv, availableLocales) {
     return sharedScreenshot.parseOptions(argv, availableLocales, 'ios', ROOT);
 }
 
+function scenePlan(options, argv = []) {
+    const scene = options.scene || 'passage';
+    if (scene !== 'passage' && options.locale !== 'en') {
+        throw new Error(`${scene} currently requires --locale en for its accessibility controls`);
+    }
+    if (scene !== 'passage' && (options.selectedVerse || options.tagPanel || argv.includes('--scroll-to') ||
+        argv.some(arg => arg.startsWith('--scroll-to=')))) {
+        throw new Error(`${scene} cannot verify --selected-verse, --tag-panel or --scroll-to in its final view`);
+    }
+    if (scene === 'installation-assistant' && (options.tags.length || options.assignments.length || options.notes.length)) {
+        throw new Error('installation-assistant cannot verify passage tags, assignments or notes');
+    }
+    if (scene === 'search-chart' && (options.tags.length || options.assignments.length || options.notes.length)) {
+        throw new Error('search-chart cannot verify passage tags, assignments or notes');
+    }
+    return {
+        isolated: scene === 'installation-assistant',
+        test: { passage: 'testCapture', 'tagged-verses': 'testTaggedVerses',
+            'search-chart': 'testSearchChart', 'installation-assistant': 'testInstallationAssistant' }[scene]
+    };
+}
+
 function renderCacheKey(options) {
     return JSON.stringify({
+        scene: options.scene,
+        listTag: options.listTag || null,
+        searchTerm: options.searchTerm || null,
         device: options.device,
         runtime: options.runtime || null,
         orientation: options.orientation,
@@ -70,6 +99,7 @@ function renderCacheKey(options) {
         redLetters: options.redLetters,
         tags: options.tags,
         assignments: options.assignments,
+        notes: options.notes,
         scrollTo: options.scrollTo || null,
         selectedVerse: options.selectedVerse,
         tagPanel: options.tagPanel
@@ -209,9 +239,11 @@ function findOrCreateSimulator(options) {
         supported.filter(candidate => parseInt(candidate.version, 10) < 27).pop() || supported[supported.length - 1];
     if (!runtime) throw new Error(`No iOS runtime ${options.runtime || ''} available for ${options.device}`);
 
-    const name = `${screenshotSimulatorPrefix()}${options.device} ${runtime.version} ${options.translation}`;
+    const isolated = options.scene === 'installation-assistant';
+    const name = `${screenshotSimulatorPrefix()}${options.device} ${runtime.version} ${options.translation}` +
+        (isolated ? ` assistant ${process.pid} ${Date.now()}` : '');
     const devices = JSON.parse(simctl('list', '-j', 'devices', 'available')).devices[runtime.identifier] || [];
-    let udid = devices.find(device => device.name === name)?.udid;
+    let udid = isolated ? null : devices.find(device => device.name === name)?.udid;
     if (udid && options.reset) {
         trySimctl('shutdown', udid);
         simctl('delete', udid);
@@ -219,7 +251,15 @@ function findOrCreateSimulator(options) {
     }
     udid = udid || simctl('create', name, type.identifier, runtime.identifier);
     console.log(`Using Simulator "${name}" (${udid})`);
-    simctl('bootstatus', udid, '-b');
+    try {
+        simctl('bootstatus', udid, '-b');
+    } catch (error) {
+        if (isolated) {
+            trySimctl('shutdown', udid);
+            trySimctl('delete', udid);
+        }
+        throw error;
+    }
     activeScreenshotSimulators.add(udid);
     // The module assistant is only reliable under XCTest on an iPhone 17 below iOS 27.
     const needsHelper = installRuntime && (parseInt(runtime.version, 10) >= 27 || options.device !== 'iPhone 17');
@@ -275,10 +315,13 @@ async function runTest(context, test, parameters) {
     fs.rmSync(resultBundle, { recursive: true, force: true });
     console.log(`Running ${test} ...`);
     trySimctl('terminate', context.udid, BUNDLE_ID);
-    await xcodebuild(context, 'test-without-building',
-        [`-only-testing:${TEST_CLASS}/${test}`, '-resultBundlePath', resultBundle],
-        { TEST_RUNNER_EZRA_SCREENSHOT: JSON.stringify(parameters) }, test);
-    trySimctl('terminate', context.udid, BUNDLE_ID);
+    try {
+        await xcodebuild(context, 'test-without-building',
+            [`-only-testing:${TEST_CLASS}/${test}`, '-resultBundlePath', resultBundle],
+            { TEST_RUNNER_EZRA_SCREENSHOT: JSON.stringify(parameters) }, test);
+    } finally {
+        trySimctl('terminate', context.udid, BUNDLE_ID);
+    }
     return resultBundle;
 }
 
@@ -375,6 +418,15 @@ async function capture(context, options) {
         tagPanel: false
     };
 
+    const plan = scenePlan(options);
+    if (plan.isolated) {
+        installApp(context);
+        updateConfig(udid, { ...settings, appLocale: options.locale, useNightMode: options.theme === 'dark' });
+        simctl('ui', udid, 'appearance', options.theme);
+        await captureScreenshot(context, options, parameters, plan.test);
+        return;
+    }
+
     await prepareModule(context, options, parameters, settings);
 
     updateConfig(udid, {
@@ -382,6 +434,8 @@ async function capture(context, options) {
         appLocale: options.locale,
         useNightMode: options.theme === 'dark',
         showTags: true,
+        showNotes: options.notes.length > 0,
+        hideEmptyNotes: options.notes.length > 0,
         redLetters: options.redLetters,
         ezraScreenshotSelectedVerse: options.selectedVerse ? `${options.passage.book}.${options.passage.chapter}.${options.selectedVerse}` : undefined,
         bookLoadingMode: 'open-chapters-all-books',
@@ -409,7 +463,15 @@ async function capture(context, options) {
     const verses = parseRenderedChapter(cache.tabConfiguration?.[0]?.cachedText || '', book, chapter);
     if (!verses.length) throw new Error(`The app did not render ${book}.${chapter} in ${options.translation}`);
 
-    sqlite(buildSeedSql(options.passage, options.tags, options.assignments, verses));
+    sqlite(buildSeedSql(options.passage, options.tags, options.assignments, verses, new Date(), options.notes));
+    if (options.notes.length) {
+        writeTab(udid, options);
+        await runTest(context, 'testRenderPassage', parameters);
+        cache = readJson(path.join(dataDirectory(udid), 'html-cache.json'), {});
+        if (!parseRenderedChapter(cache.tabConfiguration?.[0]?.cachedText || '', book, chapter).length) {
+            throw new Error(`The app did not re-render ${book}.${chapter} after seeding notes`);
+        }
+    }
     const target = options.scrollTo ? verses.find(candidate => candidate.verse === options.scrollTo) : null;
     let cachedText = cache.tabConfiguration?.[0]?.cachedText || null;
     if (options.selectedVerse && cachedText) {
@@ -436,10 +498,35 @@ async function capture(context, options) {
         ...rendered(verse),
         tags: options.assignments.filter(assignment => assignment.verse === verse).map(({ tag }) => tag)
     }));
+    parameters.notes = options.notes.map(note => ({ ...rendered(note.verse), text: note.text }));
     parameters.scrollTo = options.scrollTo ? rendered(options.scrollTo).label : null;
     parameters.selectedVerse = options.selectedVerse ? rendered(options.selectedVerse).label : null;
+    parameters.selectedAbsolute = options.selectedVerse ? verses.find(verse => verse.verse === options.selectedVerse)?.absolute : null;
     parameters.tagPanel = options.tagPanel;
+    parameters.listTag = options.listTag;
+    parameters.searchTerm = options.searchTerm;
+    parameters.expectedReferences = options.assignments
+        .filter(assignment => assignment.tag === options.listTag)
+        .map(assignment => rendered(assignment.verse).label);
+    parameters.unassignedReference = verses.find(verse => !parameters.expectedReferences.includes(verse.label))?.label;
 
+    if (options.scene === 'tagged-verses') {
+        if (!parameters.unassignedReference) {
+            throw new Error('Cannot verify the tagged list replaced the chapter: every chapter verse has the selected tag');
+        }
+        await runTest(context, 'testCapture', parameters);
+    }
+
+    await captureScreenshot(context, options, parameters, plan.test);
+
+    if (renderCacheFile) {
+        renderEntries[renderCacheKey(options)] = cache;
+        writeJson(renderCacheFile, renderEntries);
+    }
+}
+
+async function captureScreenshot(context, options, parameters, test) {
+    const { udid } = context;
     if (options.cleanStatusBar) {
         simctl('status_bar', udid, 'override', '--time', '9:41', '--dataNetwork', 'wifi', '--wifiMode', 'active',
             '--wifiBars', '3', '--cellularMode', 'active', '--cellularBars', '4',
@@ -447,15 +534,15 @@ async function capture(context, options) {
     }
     let resultBundle;
     try {
-        resultBundle = await runTest(context, 'testCapture', parameters);
+        resultBundle = await runTest(context, test, parameters);
     } finally {
         trySimctl('status_bar', udid, 'clear');
     }
 
     if (options.selectedVerse) {
-        const selectedVerse = verses.find(verse => verse.verse === options.selectedVerse);
+        const selectedVerse = parameters.selectedAbsolute;
         const finalCache = readJson(path.join(dataDirectory(udid), 'html-cache.json'), {});
-        if (!hasSelectedVerseClass(finalCache.tabConfiguration?.[0]?.cachedText, selectedVerse?.absolute)) {
+        if (!hasSelectedVerseClass(finalCache.tabConfiguration?.[0]?.cachedText, selectedVerse)) {
             throw new Error(`The app did not preserve the selection for ${options.passage.book}.${options.passage.chapter}.${options.selectedVerse}`);
         }
     }
@@ -463,7 +550,7 @@ async function capture(context, options) {
     const attachments = path.join(context.workDirectory, 'attachments');
     execFileSync('xcrun', ['xcresulttool', 'export', 'attachments', '--path', resultBundle, '--output-path', attachments]);
     const manifest = readJson(path.join(attachments, 'manifest.json'));
-    const screenshot = selectScreenshot(manifest, attachments, ['testCapture']);
+    const screenshot = selectScreenshot(manifest, attachments, [test]);
     const { width, height } = getPngDimensions(fs.readFileSync(screenshot));
     const isLandscape = width > height;
     if (isLandscape !== (options.orientation === 'landscape')) {
@@ -472,10 +559,6 @@ async function capture(context, options) {
     }
     fs.mkdirSync(path.dirname(options.output), { recursive: true });
     fs.copyFileSync(screenshot, options.output);
-    if (renderCacheFile) {
-        renderEntries[renderCacheKey(options)] = cache;
-        writeJson(renderCacheFile, renderEntries);
-    }
     console.log(`Screenshot written to ${options.output}`);
 }
 
@@ -483,6 +566,7 @@ async function main(argv) {
     const locales = readJson(path.join(ROOT, 'ezra-bible-app', 'locales', 'locales.json')).available;
     const options = parseOptions(argv, locales);
     if (options.help) return console.log(USAGE);
+    const plan = scenePlan(options, argv);
     if (!fs.existsSync(path.join(ROOT, 'platforms', 'ios', 'App.xcodeproj'))) {
         throw new Error('No prepared iOS project, run: ./build.sh -p ios');
     }
@@ -510,6 +594,11 @@ async function main(argv) {
         await capture(context, options);
     } finally {
         fs.rmSync(context.workDirectory, { recursive: true, force: true });
+        if (plan.isolated) {
+            trySimctl('shutdown', simulator.udid);
+            simctl('delete', simulator.udid);
+            activeScreenshotSimulators.delete(simulator.udid);
+        }
     }
 }
 
@@ -528,5 +617,5 @@ if (require.main === module) {
 module.exports = {
     parseOptions, parseRenderedChapter, parseBookTitle, buildSeedSql, addSelectedVerseClasses,
     hasSelectedVerseClass, getPngDimensions, screenshotSimulatorPrefix, screenshotLogDirectory, renderCacheKey,
-    cachedRender
+    cachedRender, scenePlan
 };

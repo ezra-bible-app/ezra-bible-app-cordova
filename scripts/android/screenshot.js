@@ -33,6 +33,10 @@ const APK = path.join(ROOT, 'platforms/android/app/build/outputs/apk/debug/app-d
 const USAGE = `Usage: npm run screenshot:android -- --passage John.3 [options]
   --tags "Love,Salvation"
   --assign "Love:John.3.16;Salvation:John.3.16,John.3.17"
+    --notes '[{"reference":"John.3.16","text":"A note"}]'
+    --scene passage|tagged-verses|search-chart|installation-assistant
+    --list-tag Love
+    --search-term love
   --device "Pixel 9"             Pixel Tablet uses tablet-sized display metrics
   --orientation portrait|landscape  Default: landscape for tablets, portrait otherwise
   --locale en
@@ -274,9 +278,10 @@ async function renderChapter(webView, options) {
 }
 
 async function seedAnnotations(webView, options) {
-    await webView.evaluate(`(async () => {
+    return webView.evaluate(`(async () => {
         const tags = ${JSON.stringify(options.tags)};
         const assignments = ${JSON.stringify(options.assignments)};
+        const notes = ${JSON.stringify(options.notes)};
         const created = new Map();
         for (let index = 0; index < tags.length; index++) {
             const result = await ipcDb.createNewTag(tags[index]);
@@ -286,40 +291,47 @@ async function seedAnnotations(webView, options) {
         const tabElement = document.getElementById(app_controller.tab_controller.getTab().elementId);
         const boxes = Array.from(tabElement.querySelectorAll('.verse-box'));
         const verses = new Map();
-        for (const assignment of assignments) {
-            if (!verses.has(assignment.verse)) {
-                const suffix = ' ' + ${JSON.stringify(options.passage.book)} + ' ' +
-                    ${options.passage.chapter} + ':' + assignment.verse;
-                const box = boxes.find(candidate => Array.from(candidate.querySelectorAll('a.nav[name]'))
-                    .some(anchor => anchor.getAttribute('name').endsWith(suffix)));
-                if (!box) throw new Error('Verse not found: ' + suffix.trim());
-                const absolute = Number(box.getAttribute('abs-verse-nr'));
-                const reference = box.getAttribute('verse-reference-id');
-                if (!Number.isInteger(absolute) || absolute <= 0 || !/^(eng|heb)-/.test(reference || '')) {
-                    throw new Error('Invalid rendered verse identity: ' + suffix.trim());
-                }
-                verses.set(assignment.verse, {
-                    versification: reference.startsWith('eng-') ? 'ENGLISH' : 'HEBREW',
-                    object: {
+        for (const verseNumber of new Set([...assignments, ...notes].map(entry => entry.verse))) {
+            const suffix = ' ' + ${JSON.stringify(options.passage.book)} + ' ' +
+                ${options.passage.chapter} + ':' + verseNumber;
+            const box = boxes.find(candidate => Array.from(candidate.querySelectorAll('a.nav[name]'))
+                .some(anchor => anchor.getAttribute('name').endsWith(suffix)));
+            if (!box) throw new Error('Verse not found: ' + suffix.trim());
+            const absolute = Number(box.getAttribute('abs-verse-nr'));
+            const reference = box.getAttribute('verse-reference-id');
+            if (!Number.isInteger(absolute) || absolute <= 0 || !/^(eng|heb)-/.test(reference || '')) {
+                throw new Error('Invalid rendered verse identity: ' + suffix.trim());
+            }
+            verses.set(verseNumber, {
+                versification: reference.startsWith('eng-') ? 'ENGLISH' : 'HEBREW',
+                object: {
                     _bibleBookShortTitle: ${JSON.stringify(options.passage.book)},
                     _bibleBookId: ${JSON.stringify(options.passage.book.toLowerCase())},
                     _absoluteVerseNr: absolute,
                     _chapter: ${options.passage.chapter},
-                    _verseNr: assignment.verse,
+                    _verseNr: verseNumber,
                     _isBookNoteVerse: false
-                    }
-                });
-            }
+                }
+            });
+        }
+        for (const assignment of assignments) {
             const verse = verses.get(assignment.verse);
             const tagged = await ipcDb._ipcRenderer.call('db_updateTagsOnVerses',
                 created.get(assignment.tag), [verse.object], verse.versification, 'add');
             if (!tagged?.success) throw new Error('Could not assign tag ' + assignment.tag);
         }
+        for (const note of notes) {
+            const verse = verses.get(note.verse);
+            const saved = await ipcDb.persistNote(note.text, verse.object, verse.versification);
+            if (!saved?.success) throw new Error('Could not save note for verse ' + note.verse);
+        }
+        return Object.fromEntries(created);
     })()`, 120000);
 }
 
 async function applyScreenshotLayout(webView, options) {
-    await seedAnnotations(webView, options);
+    const tagIds = await seedAnnotations(webView, options);
+    if (options.notes.length) await enableNotes(webView);
     await renderChapter(webView, options);
     await webView.evaluate(`(async () => {
         await ipcSettings.set('showTags', true);
@@ -365,7 +377,11 @@ async function applyScreenshotLayout(webView, options) {
             if (!button.classList.contains('active')) await toggle();
             await toggle();
             await toggle();
-        ` : ''}
+        ` : `
+            const button = document.getElementById('tag-panel-button');
+            if (!button) throw new Error('Tag panel button not found');
+            if (button.classList.contains('active')) button.click();
+        `}
     })()`, 60000);
     if (options.assignments.length) {
         await webView.waitFor('assigned tags to be displayed', `(() => {
@@ -383,6 +399,7 @@ async function applyScreenshotLayout(webView, options) {
             });
         })()`);
     }
+    if (options.notes.length) await waitForNotes(webView, options);
     if (options.tagPanel) {
         await webView.waitFor('tag panel to open',
             `Boolean(document.getElementById('tag-panel-button')?.classList.contains('active'))`);
@@ -391,7 +408,169 @@ async function applyScreenshotLayout(webView, options) {
                 .map(label => label.textContent.trim());
             return ${JSON.stringify(options.tags)}.every(tag => listed.includes(tag));
         })()`);
+    } else {
+        await webView.waitFor('tag panel to close',
+            `Boolean(document.getElementById('tag-panel-button') && !document.getElementById('tag-panel-button').classList.contains('active'))`);
     }
+    return tagIds;
+}
+
+async function enableNotes(webView) {
+    await webView.evaluate(`(async () => {
+        const showNotes = document.getElementById('showNotesOption');
+        const hideEmptyNotes = document.getElementById('hideEmptyNotesOption');
+        if (!showNotes?.setOptionChecked || !hideEmptyNotes?.setOptionChecked) {
+            throw new Error('Notes display options not found');
+        }
+        await ipcSettings.set('showNotes', true);
+        await ipcSettings.set('hideEmptyNotes', true);
+        await showNotes.setOptionChecked();
+        await hideEmptyNotes.setOptionChecked();
+        app_controller.optionsMenu.showOrHideVerseNotesBasedOnOption();
+        app_controller.optionsMenu.hideEmptyNotesBasedOnOption();
+    })()`);
+}
+
+async function waitForNotes(webView, options) {
+    await webView.waitFor('notes to be displayed', `(() => {
+        const tab = app_controller.tab_controller.getTab();
+        const boxes = Array.from(document.getElementById(tab.elementId)?.querySelectorAll('.verse-box') || []);
+        return ${JSON.stringify(options.notes)}.every(({ verse, text }) => {
+            const suffix = ' ' + ${JSON.stringify(options.passage.book)} + ' ' +
+                ${options.passage.chapter} + ':' + verse;
+            const box = boxes.find(candidate => Array.from(candidate.querySelectorAll('a.nav[name]'))
+                .some(anchor => anchor.getAttribute('name').endsWith(suffix)));
+            const note = box?.querySelector('.verse-notes-text');
+            if (!note || !note.getClientRects().length || !note.textContent.includes(text)) return false;
+            const bounds = note.getBoundingClientRect();
+            return bounds.top >= 0 && bounds.left >= 0 && bounds.bottom <= innerHeight && bounds.right <= innerWidth;
+        });
+    })()`);
+}
+
+async function openTaggedVerses(webView, options, tagIds) {
+    const tagId = tagIds?.[options.listTag];
+    if (!tagId) throw new Error(`Seeded tag not found: ${options.listTag}`);
+    const verses = [...new Set(options.assignments.filter(entry => entry.tag === options.listTag)
+        .map(entry => entry.verse))];
+    if (!verses.length) throw new Error(`No assigned verses for tag ${options.listTag}`);
+    await webView.evaluate(`app_controller.openTaggedVerses(${JSON.stringify(String(tagId))}, ${JSON.stringify(options.listTag)})`, 120000);
+    await webView.waitFor('tagged verses to be displayed', `(() => {
+        const tab = app_controller.tab_controller.getTab();
+        if (!tab || tab.getTextType() !== 'tagged_verses' ||
+            String(tab.getTagIdList()) !== ${JSON.stringify(String(tagId))} ||
+            tab.getBibleTranslationId() !== ${JSON.stringify(options.translation)}) return false;
+        const boxes = Array.from(document.getElementById(tab.elementId)?.querySelectorAll('.verse-box') || []);
+        return ${JSON.stringify(verses)}.every(verse => {
+            const suffix = ' ' + ${JSON.stringify(options.passage.book)} + ' ' + ${options.passage.chapter} + ':' + verse;
+            return boxes.some(box => {
+                const bounds = box.getBoundingClientRect();
+                return box.getClientRects().length > 0 && bounds.top >= 0 && bounds.left >= 0 &&
+                    bounds.bottom <= innerHeight && bounds.right <= innerWidth &&
+                    box.querySelector('.verse-text.first-bible-text')?.textContent.trim() &&
+                    Array.from(box.querySelectorAll('a.nav[name]')).some(anchor => anchor.getAttribute('name').endsWith(suffix));
+            });
+        });
+    })()`, 300000);
+}
+
+async function openSearchChart(webView, options) {
+    await webView.evaluate(`(() => {
+        const scope = document.getElementById('search-scope');
+        const mode = document.getElementById('search-results-display-mode');
+        const type = document.getElementById('search-type');
+        if (!scope || !mode || !type) throw new Error('Search controls not found');
+        scope.value = 'BIBLE';
+        mode.value = 'current-tab';
+        type.value = 'phrase';
+        for (const id of ['search-is-case-sensitive', 'search-word-boundaries', 'search-extended-verse-boundaries']) {
+            const checkbox = document.getElementById(id);
+            if (!checkbox) throw new Error('Search option not found: ' + id);
+            checkbox.checked = false;
+        }
+        return app_controller.module_search_controller.startSearch(null, undefined, ${JSON.stringify(options.searchTerm)});
+    })()`);
+    await webView.waitFor('completed whole-Bible search chart', `(() => {
+        const tab = app_controller.tab_controller.getTab();
+        const search = app_controller.module_search_controller;
+        if (!tab || tab.getTextType() !== 'search_results' || search.isSearchInProgress ||
+            search.currentSearchCancelled || tab.getSearchTerm() !== ${JSON.stringify(options.searchTerm)} ||
+            tab.getBibleTranslationId() !== ${JSON.stringify(options.translation)} ||
+            tab.getSearchOptions().searchScope !== 'BIBLE' || tab.getSearchResultsDisplayMode() !== 'current-tab') return false;
+        const results = tab.getSearchResults();
+        if (!results?.length || Object.keys(search.getBibleBookStatsFromSearchResults(results)).length < 2) return false;
+        const canvas = document.getElementById(tab.elementId)?.querySelector('.verse-statistics-chart');
+        if (!canvas || !canvas.getClientRects().length || !canvas.width || !canvas.height ||
+            canvas.getAttribute('role') !== 'img' || !canvas.getAttribute('aria-label')) return false;
+        const bounds = canvas.getBoundingClientRect();
+        if (bounds.bottom <= 0 || bounds.right <= 0 || bounds.top >= innerHeight || bounds.left >= innerWidth) return false;
+        const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+        for (let index = 3; index < pixels.length; index += 4) {
+            if (pixels[index] !== 0) return true;
+        }
+        return false;
+    })()`, 300000);
+}
+
+async function openInstallationAssistant(webView, options) {
+    await webView.waitFor('the first-run assistant', `(() => {
+        const button = document.getElementById('add-modules-button');
+        return Boolean(button && button.getClientRects().length && !button.disabled &&
+            !button.classList.contains('ui-state-disabled'));
+    })()`, 300000);
+    await webView.evaluate(`(async () => {
+        await ipcSettings.set('useSystemTheme', false);
+        await ipcSettings.set('useNightMode', ${options.theme === 'dark'});
+        const option = document.getElementById('useNightModeOption');
+        if (!option?.loadOptionFromSettings) throw new Error('Night mode option not found');
+        await option.loadOptionFromSettings();
+        await theme_controller.useNightModeBasedOnOption();
+        if (document.body.classList.contains('darkmode--activated') !== ${options.theme === 'dark'}) {
+            throw new Error('The ${options.theme} theme was not applied');
+        }
+        if (i18n.language !== ${JSON.stringify(options.locale)}) {
+            const locale = document.getElementById('localeSwitchOption');
+            if (!locale?.selectEl || !locale.handleChange) throw new Error('Locale switch not found');
+            locale.selectEl.value = ${JSON.stringify(options.locale)};
+            if (locale.selectEl.value !== ${JSON.stringify(options.locale)}) throw new Error('Requested locale not available');
+            await locale.handleChange();
+        }
+    })()`);
+    await webView.waitFor('assistant locale', `(async () => i18n.language === ${JSON.stringify(options.locale)} &&
+        (await ipcSettings.get('appLocale', ${JSON.stringify(options.locale)})) === ${JSON.stringify(options.locale)})()`);
+    await webView.evaluate(`document.getElementById('add-modules-button').click()`);
+    await webView.waitFor('a usable assistant language selection', `(() => {
+        const step = document.querySelector('#module-settings-assistant-add-p-0 step-languages');
+        const configure = step?.querySelector('.configure-preferred-languages');
+        if (!step || !step.getClientRects().length || !configure || configure.disabled) return false;
+        return Array.from(step.querySelectorAll('.all-languages assistant-checkbox')).some(item => {
+            const input = item.shadowRoot?.querySelector('input[type="checkbox"]');
+            const bounds = input?.getBoundingClientRect();
+            return item.getClientRects().length > 0 && input && !input.disabled &&
+                input.getClientRects().length > 0 && bounds.bottom > 0 && bounds.right > 0 &&
+                bounds.top < innerHeight && bounds.left < innerWidth && Number(item.getAttribute('count')) > 0;
+        });
+    })()`, 300000);
+}
+
+async function prepareScene(webView, options, actions = {}) {
+    const run = {
+        installModule, preparePage, renderChapter, applyScreenshotLayout,
+        openTaggedVerses, openSearchChart, openInstallationAssistant, ...actions
+    };
+    if (options.scene === 'installation-assistant') {
+        await run.openInstallationAssistant(webView, options);
+        return;
+    }
+    if (!['passage', 'tagged-verses', 'search-chart'].includes(options.scene)) {
+        throw new Error(`Unknown screenshot scene: ${options.scene}`);
+    }
+    await run.installModule(webView, options);
+    await run.preparePage(webView, options);
+    await run.renderChapter(webView, options);
+    const tagIds = await run.applyScreenshotLayout(webView, options);
+    if (options.scene === 'tagged-verses') await run.openTaggedVerses(webView, options, tagIds);
+    if (options.scene === 'search-chart') await run.openSearchChart(webView, options);
 }
 
 function captureScreenshot(output, orientation, expected, adbCall = adb) {
@@ -516,10 +695,7 @@ async function main(argv) {
                 await withWebView(startApp, async webView => {
                     await waitForDisplay();
                     await confirmPrivacyOptions(webView);
-                    await installModule(webView, options);
-                    await preparePage(webView, options);
-                    await renderChapter(webView, options);
-                    await applyScreenshotLayout(webView, options);
+                    await prepareScene(webView, options);
                     await sleep(3000);
                     webView.checkExceptions();
                     await dismissLauncherAnr(adb, () => {});
@@ -550,5 +726,6 @@ if (require.main === module) {
 module.exports = {
     parseOptions, parseReference, parseRenderedChapter, parseBookTitle, getPngDimensions,
     findEmulator, captureScreenshot, displayOverrides, withEmulatorDisplay, preparePage, renderChapter,
-    seedAnnotations, applyScreenshotLayout, WebView, withWebView
+    seedAnnotations, applyScreenshotLayout, enableNotes, waitForNotes, openTaggedVerses, openSearchChart, openInstallationAssistant,
+    prepareScene, WebView, withWebView
 };

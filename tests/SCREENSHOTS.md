@@ -1,11 +1,10 @@
 # Screenshot workflow
 
 The screenshot tools capture the Cordova app on iOS Simulators and Android
-emulators. They prepare a Bible chapter, translation, tags and assignments, then
-capture a PNG. The tracked set in [screenshots.json](../scripts/screenshots.json)
-currently generates John 3 with tags in light and dark themes, plus a light
-portrait-tablet variant. It does not yet configure note, tagged-verse-list,
-search-chart or installation-assistant scenes.
+emulators. They capture a chapter with tags or notes, a tagged-verse list, a
+search-results chart, or the translation installation assistant. The tracked set
+in [screenshots.json](../scripts/screenshots.json) includes a representative
+variant of each scene for both platforms, plus a portrait-tablet passage.
 Screenshot generation is separate from the [smoke tests](README.md).
 
 ## Safety and prerequisites
@@ -45,6 +44,26 @@ verse and output path. `--passage` takes a book and chapter such as `John.3`;
 assignment, scroll and selection references must be in that chapter. Assignments
 use semicolons between tags and commas between verses, for example
 `Love:John.3.16;Salvation:John.3.16,John.3.17`.
+
+Select a gallery view with `--scene passage`, `--scene tagged-verses`,
+`--scene search-chart` or `--scene installation-assistant`. The default is
+`passage`. For a passage with notes, pass `--notes` as a JSON array, for example
+`--notes '[{"reference":"John.3.16","text":"A note"}]'`. Each reference
+must be in the requested chapter, and a verse may have only one fixture note.
+`tagged-verses` requires `--list-tag` to name an assigned tag; `search-chart`
+requires `--search-term` and searches the whole Bible. Choose a term with results
+in at least two books so the app renders a chart. Both runners use the current
+tab for chart captures. On iOS the test also checks the captured chart area for
+rendered bars before accepting the PNG. The assistant captures the
+language-selection step before installation; it needs network access to load
+repository data. `--passage` remains required for every scene.
+
+Non-passage scenes reject `--selected-verse`, `--tag-panel` and explicit
+`--scroll-to`, which cannot be verified in the final view. The assistant and
+chart also reject tags and assignments; notes are only supported in the passage
+scene. On iOS, non-passage scenes currently require English because their XCTest
+selectors use accessibility labels. The iOS assistant uses a new disposable
+Simulator and removes it after capture.
 
 Without `--output`, a single capture is written to
 `smoke-test-output/screenshots/<passage>.png`. Phones default to portrait and
@@ -100,8 +119,9 @@ directories under `screenshots/`; images are named
 
 The set defines `devices.android` and `devices.ios`, `languages`, `themes` and
 `screenshots`. A single-platform custom set can use a flat `devices` array.
-Each screenshot has a `name` and `passage` and can supply `tags`, `assign`,
-`tagPanel`, `topVerse`, `selectedVerse`, `redLetters` and `orientation`. A
+Each screenshot has a `name` and `passage` and can supply `scene`, `notes`,
+`listTag`, `searchTerm`, `tags`, `assign`, `tagPanel`, `topVerse`,
+`selectedVerse`, `redLetters` and `orientation`. A
 `deviceOverrides` object keyed by exact device name replaces common fields;
 `additionalTags` and `additionalAssign` append to the common tags and
 assignments. See the tracked set for an example.
@@ -114,8 +134,8 @@ names and invalid filters are rejected before devices are started.
 
 The iOS set builds the XCTest target once and reuses compatible rendered chapter
 caches across themes. The cache key includes device, runtime, orientation,
-locale, translation and repository, passage, red-letter setting, tags,
-assignments, scroll position, selection and tag-panel state; theme and output
+locale, translation and repository, scene, passage, notes, red-letter setting,
+tags, assignments, scroll position, selection and tag-panel state; theme and output
 path do not invalidate it. Each image still runs capture and its assertions.
 Missing or malformed cache entries trigger a fresh render. App relaunches between
 XCTest methods isolate cached content, SQLite, theme and selection state.
@@ -134,10 +154,11 @@ logs separately, excluding result bundles. The iOS job uses run-specific
 Simulators and removes them afterward. Screenshot sets are not part of the smoke
 workflow. Android CI uses one Pixel 6 emulator with the display overrides above.
 
-For host-side checks, run:
+For host-side checks, run the root tests and the shared-app chart test:
 
 ```sh
 node --test tests/unit/*/*.test.js
+npm --prefix ezra-bible-app test -- --runInBand app/frontend/components/__tests__/verse_statistics_chart.spec.js
 ```
 
 The full host-side suite includes an Android Java test and requires a JDK. These

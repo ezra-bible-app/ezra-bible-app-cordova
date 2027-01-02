@@ -80,16 +80,16 @@ extension XCTestCase {
 
         let pattern = NSRegularExpression.escapedPattern(for: repository) + " \\([0-9]+\\)"
         let repositorySwitch = webView.switches.matching(NSPredicate(format: "label MATCHES %@", pattern)).firstMatch
-        guard repositorySwitch.waitForExistence(timeout: 120) else {
-            XCTFail("\(repository) repository switch was not found")
-            return false
+        for _ in 0..<12 {
+            if repositorySwitch.exists && repositorySwitch.isHittable { break }
+            webView.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.68)).press(
+                forDuration: 0.1,
+                thenDragTo: webView.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.54)),
+                withVelocity: .slow, thenHoldForDuration: 0.1
+            )
         }
-        for _ in 0..<4 {
-            if repositorySwitch.isHittable { break }
-            webView.swipeUp()
-        }
-        guard repositorySwitch.isHittable else {
-            XCTFail("\(repository) repository switch was not hittable")
+        guard repositorySwitch.waitForExistence(timeout: 30), repositorySwitch.isHittable else {
+            XCTFail("\(repository) repository switch was not found or hittable")
             return false
         }
         if (repositorySwitch.value as? String) != "1" {
@@ -124,6 +124,7 @@ extension XCTestCase {
         }
         filter.tap()
         filter.typeText("[\(moduleCode)]")
+        webView.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
 
         let module = webView.switches.matching(
             NSPredicate(format: "label ENDSWITH %@", "[\(moduleCode)]")

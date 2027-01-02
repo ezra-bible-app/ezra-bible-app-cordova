@@ -21,7 +21,7 @@ const test = require('node:test');
 const {
     parseOptions, parseRenderedChapter, parseBookTitle, buildSeedSql, addSelectedVerseClasses,
     hasSelectedVerseClass, getPngDimensions, screenshotSimulatorPrefix, screenshotLogDirectory, renderCacheKey,
-    cachedRender
+    cachedRender, scenePlan
 } = require('../../../scripts/ios/screenshot');
 
 const locales = ['en', 'de'];
@@ -41,7 +41,9 @@ test('shares rendered chapters only across compatible screenshot variants', () =
         { device: 'iPad Pro 13-inch (M5)' }, { runtime: '26.2' }, { orientation: 'landscape' },
         { locale: 'de' }, { translation: 'NASB' }, { translationLanguage: 'German' },
         { repository: 'other' }, { passage: { book: 'John', chapter: 4 } }, { redLetters: false },
-        { tags: ['Other'] }, { assignments: [] }, { scrollTo: 17 }, { selectedVerse: 16 }, { tagPanel: true }
+        { tags: ['Other'] }, { assignments: [] }, { notes: [{ verse: 16, text: 'Note' }] },
+        { scrollTo: 17 }, { selectedVerse: 16 }, { tagPanel: true },
+        { scene: 'tagged-verses' }, { listTag: 'Love' }, { searchTerm: 'love' }
     ]) {
         assert.notEqual(renderCacheKey(options), renderCacheKey({ ...options, ...change }));
     }
@@ -57,6 +59,29 @@ test('rejects missing or invalid rendered chapter cache entries', () => {
     assert.equal(cachedRender(entries, { ...options, locale: 'de' }), null);
     assert.equal(cachedRender({ [renderCacheKey(options)]: { tabConfiguration: [{ cachedText: '' }] } }, options), null);
     assert.equal(cachedRender({}, options), null);
+});
+
+test('routes each scene to its own XCTest and isolates the installation assistant', () => {
+    const passage = parseOptions(['--passage', 'John.3'], locales);
+    assert.deepEqual(scenePlan(passage), { isolated: false, test: 'testCapture' });
+    const tagged = parseOptions([...args, '--scene', 'tagged-verses', '--list-tag', 'Love'], locales);
+    assert.deepEqual(scenePlan(tagged), { isolated: false, test: 'testTaggedVerses' });
+    const search = parseOptions(['--passage', 'John.3', '--scene', 'search-chart', '--search-term', 'love'], locales);
+    assert.deepEqual(scenePlan(search), { isolated: false, test: 'testSearchChart' });
+    const assistant = parseOptions(['--passage', 'John.3', '--scene', 'installation-assistant'], locales);
+    assert.deepEqual(scenePlan(assistant), { isolated: true, test: 'testInstallationAssistant' });
+});
+
+test('rejects scene options whose requested assertions cannot be checked', () => {
+    const tagged = parseOptions([...args, '--scene', 'tagged-verses', '--list-tag', 'Love'], locales);
+    for (const change of [{ locale: 'de' }, { selectedVerse: 16 }, { tagPanel: true }]) {
+        assert.throws(() => scenePlan({ ...tagged, ...change }), /cannot verify|requires --locale/);
+    }
+    assert.throws(() => scenePlan(tagged, ['--scroll-to=John.3.16']), /cannot verify/);
+    const passage = parseOptions(args, locales);
+    for (const scene of ['installation-assistant', 'search-chart']) {
+        assert.throws(() => scenePlan({ ...passage, scene }), /cannot verify passage/);
+    }
 });
 
 test('isolates CI Simulator names without changing local names', () => {
@@ -147,4 +172,16 @@ test('shared seeder creates note-only references and reuses tagged references', 
     assert.match(sql, /VALUES \(2, 'A second note', NULL,/);
     assert.throws(() => buildSharedSeedSql(passage, [], [], [], new Date(),
         [{ verse: 99, text: 'Missing' }]), /does not exist/);
+});
+
+test('validates structured notes for the selected chapter', () => {
+    const { parseNotes } = require('../../../scripts/shared/screenshot');
+    const passage = { book: 'John', chapter: 3 };
+    assert.deepEqual(parseNotes([{ reference: 'John.3.16', text: "God's love" }], passage),
+        [{ verse: 16, text: "God's love" }]);
+    for (const invalid of [null, {}, [{ reference: 'John.4.1', text: 'Wrong chapter' }],
+        [{ reference: 'John.3.16', text: ' ' }],
+        [{ reference: 'John.3.16', text: 'One' }, { reference: 'John.3.16', text: 'Two' }]]) {
+        assert.throws(() => parseNotes(invalid, passage));
+    }
 });

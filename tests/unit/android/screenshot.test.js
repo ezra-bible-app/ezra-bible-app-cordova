@@ -27,7 +27,8 @@ const test = require('node:test');
 const vm = require('node:vm');
 const {
     parseOptions, parseRenderedChapter, getPngDimensions, findEmulator, captureScreenshot, withEmulatorDisplay,
-    preparePage, renderChapter, seedAnnotations, applyScreenshotLayout, WebView, withWebView
+    preparePage, renderChapter, seedAnnotations, applyScreenshotLayout, enableNotes, waitForNotes, openTaggedVerses, openSearchChart,
+    openInstallationAssistant, prepareScene, WebView, withWebView
 } = require('../../../scripts/android/screenshot');
 const { planRuns } = require('../../../scripts/android/screenshot-set');
 const { screenshotSetForPlatform } = require('../../../scripts/shared/screenshot');
@@ -217,9 +218,10 @@ test('selects exactly one running emulator', () => {
 
 test('plans Android screenshot sets', () => {
     const runs = planRuns(sharedSet, { outputDirectory: '/tmp/screenshots', timestamp: 'test' });
-    assert.equal(runs.length, set.devices.length * set.languages.length * set.themes.length + 1);
+    assert.equal(runs.length, set.languages.length * (set.devices.length * set.themes.length + 5));
     assert.equal(new Set(runs.map(run => run.output)).size, runs.length);
     for (const { args, output } of runs) {
+        if (!output.endsWith('-john-3.png') && !output.endsWith('-john-3-tablet-portrait.png')) continue;
         const options = parseOptions(args, locales);
         const tablet = options.device === 'Pixel Tablet' && !output.endsWith('-tablet-portrait.png');
         assert.equal(options.orientation, tablet ? 'landscape' : 'portrait');
@@ -331,7 +333,8 @@ test('assigns tags using rendered absolute verse numbers and versification', asy
             } }
         }
     };
-    await seedAnnotations({ evaluate: expression => vm.runInNewContext(expression, context) }, parseOptions(args, locales));
+    const tagIds = await seedAnnotations({ evaluate: expression => vm.runInNewContext(expression, context) }, parseOptions(args, locales));
+    assert.deepEqual({ ...tagIds }, { Love: 1, Salvation: 2 });
     assert.deepEqual(calls, [
         { channel: 'db_updateTagsOnVerses', id: 1, absolute: 66, versification: 'HEBREW' },
         { channel: 'db_updateTagsOnVerses', id: 2, absolute: 66, versification: 'HEBREW' },
@@ -340,6 +343,87 @@ test('assigns tags using rendered absolute verse numbers and versification', asy
     boxes.pop();
     await assert.rejects(seedAnnotations({ evaluate: expression => vm.runInNewContext(expression, context) },
         parseOptions(args, locales)), /Verse not found: John 3:17/);
+});
+
+test('seeds notes on tagged and untagged verses using rendered identities', async () => {
+    const calls = [];
+    const boxes = [16, 17].map((verse, index) => ({
+        querySelectorAll: () => [{ getAttribute: () => `verse-list-tabs-1-1 John 3:${verse}` }],
+        getAttribute: name => name === 'abs-verse-nr' ? String(66 + index) : 'heb-john-66'
+    }));
+    const context = {
+        document: { getElementById: () => ({ querySelectorAll: () => boxes }) },
+        app_controller: { tab_controller: { getTab: () => ({ elementId: 'tab' }) } },
+        ipcDb: {
+            createNewTag: async () => ({ success: true, dbObject: { id: 1 } }),
+            _ipcRenderer: { call: async () => ({ success: true }) },
+            persistNote: async (text, verse, versification) => {
+                calls.push({ text, absolute: verse._absoluteVerseNr, versification });
+                return { success: true };
+            }
+        }
+    };
+    const options = parseOptions(['--passage', 'John.3', '--tags', 'Love', '--assign', 'Love:John.3.16',
+        '--notes', JSON.stringify([{ reference: 'John.3.16', text: 'First' },
+            { reference: 'John.3.17', text: 'Second' }])], locales);
+    const webView = { evaluate: expression => vm.runInNewContext(expression, context) };
+    await seedAnnotations(webView, options);
+    assert.deepEqual(calls, [{ text: 'First', absolute: 66, versification: 'HEBREW' },
+        { text: 'Second', absolute: 67, versification: 'HEBREW' }]);
+    context.ipcDb.persistNote = async () => ({ success: false });
+    await assert.rejects(seedAnnotations(webView, options), /Could not save note/);
+});
+
+test('requires note text to be visible within the captured viewport', async () => {
+    const options = parseOptions(['--passage', 'John.3', '--notes',
+        JSON.stringify([{ reference: 'John.3.16', text: 'A note' }])], locales);
+    const state = { verse: 16, text: 'A note', visible: true, offscreen: false };
+    const note = {
+        get textContent() { return state.text; },
+        getClientRects: () => state.visible ? [1] : [],
+        getBoundingClientRect: () => state.offscreen ? { top: 490, bottom: 510, left: 0, right: 100 } :
+            { top: 10, bottom: 50, left: 0, right: 100 }
+    };
+    const box = {
+        querySelectorAll: () => [{ getAttribute: () => `verse-list-tabs-1-1 John 3:${state.verse}` }],
+        querySelector: () => note
+    };
+    const context = {
+        innerHeight: 500, innerWidth: 500,
+        app_controller: { tab_controller: { getTab: () => ({ elementId: 'tab' }) } },
+        document: { getElementById: () => ({ querySelectorAll: () => [box] }) }
+    };
+    const webView = { waitFor: async (description, expression) => {
+        const check = () => vm.runInNewContext(expression, context);
+        for (const [key, value] of [['verse', 17], ['text', 'Other'], ['visible', false], ['offscreen', true]]) {
+            const original = state[key];
+            state[key] = value;
+            assert.equal(check(), false, key);
+            state[key] = original;
+        }
+        assert.equal(check(), true);
+    } };
+    await waitForNotes(webView, options);
+});
+
+test('enables notes and hides empty note boxes', async () => {
+    const calls = [];
+    const options = Object.fromEntries(['showNotesOption', 'hideEmptyNotesOption'].map(id =>
+        [id, { setOptionChecked: async () => calls.push(id) }]));
+    const context = {
+        document: { getElementById: id => options[id] },
+        ipcSettings: { set: async (key, value) => calls.push([key, value]) },
+        app_controller: { optionsMenu: {
+            showOrHideVerseNotesBasedOnOption: () => calls.push('show'),
+            hideEmptyNotesBasedOnOption: () => calls.push('hideEmpty')
+        } }
+    };
+    const webView = { evaluate: expression => vm.runInNewContext(expression, context) };
+    await enableNotes(webView);
+    assert.deepEqual(calls, [['showNotes', true], ['hideEmptyNotes', true],
+        'showNotesOption', 'hideEmptyNotesOption', 'show', 'hideEmpty']);
+    delete options.hideEmptyNotesOption;
+    await assert.rejects(enableNotes(webView), /Notes display options not found/);
 });
 
 test('reports WebView errors immediately instead of timing out', async () => {
@@ -485,6 +569,8 @@ test('positions chapter-relative verses and checks tags and the tag panel', asyn
     names[17].push('Salvation');
     await applyScreenshotLayout(webView, parseOptions([...args, '--no-red-letters'], locales));
     assert.equal(redLettersApplied, false);
+    assert.equal(active, false);
+    assert.ok(checks.includes('tag panel to close'));
     redLetterOption.isChecked = true;
     await assert.rejects(applyScreenshotLayout(webView, parseOptions([...args, '--no-red-letters'], locales)),
         /Red letters option was not applied/);
@@ -493,4 +579,159 @@ test('positions chapter-relative verses and checks tags and the tag panel', asyn
     context.app_controller.optionsMenu.renderRedLettersBasedOnOption = () => {};
     await assert.rejects(applyScreenshotLayout(webView, parseOptions([...args, '--no-red-letters'], locales)),
         /Red letters option was not applied/);
+});
+
+test('dispatches each scene and stops before installation for the assistant', async () => {
+    const calls = [];
+    const tagIds = { Love: 42 };
+    const actions = Object.fromEntries(['installModule', 'preparePage', 'renderChapter', 'applyScreenshotLayout',
+        'openTaggedVerses', 'openSearchChart', 'openInstallationAssistant'].map(name => [name, async (...params) => {
+        calls.push([name, ...params]);
+        if (name === 'applyScreenshotLayout') return tagIds;
+    }]));
+    const view = {};
+    for (const [scene, extra] of [['passage', []], ['tagged-verses', ['--list-tag', 'Love']],
+        ['search-chart', ['--search-term', 'love']], ['installation-assistant', []]]) {
+        calls.length = 0;
+        const sceneArgs = scene === 'passage' || scene === 'tagged-verses' ? args : ['--passage', 'John.3'];
+        const options = parseOptions([...sceneArgs, '--scene', scene, ...extra], locales);
+        await prepareScene(view, options, actions);
+        const names = calls.map(call => call[0]);
+        const baseline = ['installModule', 'preparePage', 'renderChapter', 'applyScreenshotLayout'];
+        assert.deepEqual(names, scene === 'installation-assistant' ? ['openInstallationAssistant'] :
+            [...baseline, ...(scene === 'tagged-verses' ? ['openTaggedVerses'] :
+                scene === 'search-chart' ? ['openSearchChart'] : [])]);
+        if (scene === 'tagged-verses') assert.equal(calls.at(-1)[3], tagIds);
+    }
+    calls.length = 0;
+    await assert.rejects(prepareScene(view, { scene: 'unknown' }, actions), /Unknown screenshot scene/);
+    assert.equal(calls.length, 0);
+    actions.renderChapter = async () => { throw new Error('render failed'); };
+    await assert.rejects(prepareScene(view, { scene: 'tagged-verses' }, actions), /render failed/);
+    assert.equal(calls.some(call => call[0] === 'openTaggedVerses'), false);
+});
+
+test('opens the seeded tag and checks the selected tab and every expected verse', async () => {
+    const options = parseOptions([...args, '--scene', 'tagged-verses', '--list-tag', 'Salvation'], locales);
+    const state = { type: 'book', id: '', translation: 'KJV', missing: 0, hidden: 0, blank: 0, offscreen: 0 };
+    const tab = { elementId: 'tab', getTextType: () => state.type, getTagIdList: () => state.id,
+        getBibleTranslationId: () => state.translation };
+    const boxes = [16, 17].map(verse => ({
+        getClientRects: () => state.hidden === verse ? [] : [1],
+        getBoundingClientRect: () => state.offscreen === verse ? { top: 490, bottom: 510, left: 0, right: 100 } :
+            { top: 10, bottom: 50, left: 0, right: 100 },
+        querySelector: selector => selector === '.verse-text.first-bible-text'
+            ? { textContent: state.blank === verse ? '' : 'Verse text' } : { textContent: '' },
+        querySelectorAll: () => [{ getAttribute: () => `verse-list-tabs-1-1 John 3:${verse}` }]
+    }));
+    const calls = [];
+    const context = {
+        innerHeight: 500, innerWidth: 500,
+        document: { getElementById: () => ({ querySelectorAll: () => boxes.filter((box, index) => state.missing !== index + 16) }) },
+        app_controller: { tab_controller: { getTab: () => tab }, openTaggedVerses: async (id, title) => {
+            calls.push([id, title]); state.id = id; state.type = 'tagged_verses';
+        } }
+    };
+    const webView = { evaluate: expression => vm.runInNewContext(expression, context),
+        waitFor: async (description, expression) => {
+            const check = () => vm.runInNewContext(expression, context);
+            for (const [key, value] of [['type', 'book'], ['id', '99'], ['translation', 'OTHER'],
+                ['missing', 17], ['hidden', 16], ['blank', 17], ['offscreen', 16]]) {
+                const original = state[key]; state[key] = value;
+                assert.equal(check(), false, key); state[key] = original;
+            }
+            assert.equal(check(), true);
+        } };
+    await openTaggedVerses(webView, options, { Salvation: 73 });
+    assert.deepEqual(calls, [['73', 'Salvation']]);
+    await assert.rejects(openTaggedVerses(webView, options, {}), /Seeded tag not found/);
+    await assert.rejects(openTaggedVerses(webView, { ...options, assignments: [] }, { Salvation: 73 }), /No assigned verses/);
+});
+
+test('runs a whole-Bible search and requires a completed, visible nonblank chart', async () => {
+    const options = parseOptions(['--passage', 'John.3', '--scene', 'search-chart', '--search-term', 'love'], locales);
+    const controls = Object.fromEntries(['search-scope', 'search-type', 'search-results-display-mode',
+        'search-is-case-sensitive', 'search-word-boundaries', 'search-extended-verse-boundaries'].map(id => [id, {}]));
+    const state = { type: 'search_results', translation: 'KJV', term: 'love', scope: 'BIBLE', mode: 'current-tab',
+        busy: false, cancelled: false, results: [{ bibleBookShortTitle: 'John' }, { bibleBookShortTitle: 'Gen' }],
+        visible: true, ready: true, offscreen: false, pixels: [0, 0, 0, 255] };
+    const canvas = { width: 1, height: 1, getClientRects: () => state.visible ? [1] : [],
+        getAttribute: name => state.ready ? (name === 'role' ? 'img' : 'Verse statistics chart: 2') : null,
+        getBoundingClientRect: () => state.offscreen ? { top: 1000, bottom: 1010, left: 0, right: 10 } :
+            { top: 0, bottom: 10, left: 0, right: 10 },
+        getContext: () => ({ getImageData: () => ({ data: state.pixels }) }) };
+    const tab = { elementId: 'tab', getTextType: () => state.type, getBibleTranslationId: () => state.translation,
+        getSearchTerm: () => state.term, getSearchOptions: () => ({ searchScope: state.scope }),
+        getSearchResultsDisplayMode: () => state.mode, getSearchResults: () => state.results };
+    const calls = [];
+    const search = { get isSearchInProgress() { return state.busy; }, get currentSearchCancelled() { return state.cancelled; },
+        startSearch: (...params) => { calls.push(params); },
+        getBibleBookStatsFromSearchResults: results => Object.fromEntries(results.map(result => [result.bibleBookShortTitle, 1])) };
+    const context = { innerHeight: 500, innerWidth: 500,
+        document: { getElementById: id => id === 'tab' ? { querySelector: () => canvas } : controls[id] },
+        app_controller: { tab_controller: { getTab: () => tab }, module_search_controller: search } };
+    const webView = { evaluate: expression => vm.runInNewContext(expression, context),
+        waitFor: async (description, expression) => {
+            const check = () => vm.runInNewContext(expression, context);
+            for (const [key, value] of [['type', 'book'], ['translation', 'OTHER'], ['term', 'other'],
+                ['scope', 'CURRENT_BOOK'], ['mode', 'popup'], ['busy', true], ['cancelled', true],
+                ['results', [{ bibleBookShortTitle: 'John' }]], ['visible', false], ['ready', false], ['offscreen', true],
+                ['pixels', [0, 0, 0, 0]]]) {
+                const original = state[key]; state[key] = value;
+                assert.equal(check(), false, key); state[key] = original;
+            }
+            assert.equal(check(), true);
+        } };
+    await openSearchChart(webView, options);
+    assert.deepEqual(calls, [[null, undefined, 'love']]);
+    assert.equal(controls['search-scope'].value, 'BIBLE');
+    assert.equal(controls['search-type'].value, 'phrase');
+    assert.equal(controls['search-results-display-mode'].value, 'current-tab');
+    assert.equal(controls['search-is-case-sensitive'].checked, false);
+    delete controls['search-scope'];
+    await assert.rejects(openSearchChart(webView, options), /Search controls not found/);
+});
+
+test('requires a loaded, visible and enabled language checkbox in the first-run assistant', async () => {
+    const state = { buttonVisible: true, buttonDisabled: false, stepVisible: true, loading: false,
+        inputDisabled: false, inputVisible: true, offscreen: false, itemVisible: true, count: '59', clicked: false,
+        dark: false };
+    const button = { getClientRects: () => state.buttonVisible ? [1] : [], get disabled() { return state.buttonDisabled; },
+        classList: { contains: () => state.buttonDisabled }, click: () => { state.clicked = true; } };
+    const input = { get disabled() { return state.inputDisabled; }, getClientRects: () => state.inputVisible ? [1] : [],
+        getBoundingClientRect: () => state.offscreen ? { top: 1000, bottom: 1010, left: 0, right: 10 } :
+            { top: 0, bottom: 10, left: 0, right: 10 } };
+    const item = { getClientRects: () => state.itemVisible ? [1] : [], getAttribute: () => state.count,
+        shadowRoot: { querySelector: () => input } };
+    const step = { getClientRects: () => state.stepVisible ? [1] : [],
+        querySelector: () => ({ disabled: state.loading }), querySelectorAll: () => [item] };
+    const settings = new Map();
+    const locale = { selectEl: { value: 'en' }, handleChange: async () => {
+        context.i18n.language = locale.selectEl.value;
+        settings.set('appLocale', locale.selectEl.value);
+    } };
+    const context = { innerHeight: 500, innerWidth: 500, i18n: { language: 'en' },
+        ipcSettings: { set: async (key, value) => settings.set(key, value), get: async (key, fallback) => settings.get(key) ?? fallback },
+        theme_controller: { useNightModeBasedOnOption: async () => { state.dark = settings.get('useNightMode'); } },
+        document: { getElementById: id => id === 'useNightModeOption' ? { loadOptionFromSettings: async () => {} } :
+            id === 'localeSwitchOption' ? locale : button,
+            body: { classList: { contains: () => state.dark } }, querySelector: () => state.clicked ? step : null } };
+    const webView = { evaluate: expression => vm.runInNewContext(expression, context),
+        waitFor: async (description, expression) => {
+            const check = async () => Boolean(await vm.runInNewContext(expression, context));
+            if (description === 'assistant locale') return assert.equal(await check(), true);
+            const cases = state.clicked ? [['stepVisible', false], ['loading', true], ['inputDisabled', true],
+                ['inputVisible', false], ['offscreen', true], ['itemVisible', false], ['count', '0']] :
+                [['buttonVisible', false], ['buttonDisabled', true]];
+            for (const [key, value] of cases) {
+                const original = state[key]; state[key] = value;
+                assert.equal(await check(), false, key); state[key] = original;
+            }
+            assert.equal(await check(), true);
+        } };
+    await openInstallationAssistant(webView, { locale: 'de', theme: 'dark' });
+    assert.equal(state.clicked, true);
+    assert.equal(state.dark, true);
+    assert.equal(context.i18n.language, 'de');
+    assert.equal(settings.get('appLocale'), 'de');
 });

@@ -21,7 +21,7 @@ const { spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const { parseArgs } = require('util');
-const { parseOptions, screenshotSimulatorPrefix } = require('./screenshot');
+const { parseOptions, screenshotSimulatorPrefix, scenePlan } = require('./screenshot');
 const { screenshotSetForPlatform, resolveScreenshot, includesScreenshot, validateScreenshotRuns } = require('../shared/screenshot');
 
 const ROOT = path.resolve(__dirname, '../..');
@@ -82,6 +82,10 @@ function planRuns(set, { fresh = false, outputDirectory = OUTPUT, timestamp = fo
                     if (shot.orientation) args.push('--orientation', shot.orientation);
                     if (shot.topVerse) args.push('--scroll-to', shot.topVerse);
                     if (shot.selectedVerse) args.push('--selected-verse', shot.selectedVerse);
+                    if (shot.notes !== undefined) args.push('--notes', JSON.stringify(shot.notes));
+                    if (shot.scene) args.push('--scene', shot.scene);
+                    if (shot.listTag !== undefined) args.push('--list-tag', shot.listTag);
+                    if (shot.searchTerm !== undefined) args.push('--search-term', shot.searchTerm);
                     if (shot.redLetters === true) args.push('--red-letters');
                     else if (shot.redLetters === false) args.push('--no-red-letters');
                     if (shot.tagPanel) args.push('--tag-panel');
@@ -112,7 +116,7 @@ function main(argv) {
     const runDirectory = path.join(outputDirectory, timestamp);
     const locales = JSON.parse(fs.readFileSync(path.join(ROOT, 'ezra-bible-app', 'locales', 'locales.json'))).available;
     // Reject typos before spending time on Simulators.
-    for (const { args } of runs) parseOptions(args, locales);
+    for (const { args } of runs) scenePlan(parseOptions(args, locales), args);
 
     const failed = [];
     const broken = new Set();

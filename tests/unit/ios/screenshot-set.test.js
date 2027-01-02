@@ -19,7 +19,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { formatTimestamp, planRuns } = require('../../../scripts/ios/screenshot-set');
-const { parseOptions, renderCacheKey } = require('../../../scripts/ios/screenshot');
+const { parseOptions, renderCacheKey, scenePlan } = require('../../../scripts/ios/screenshot');
 const { planRuns: planAndroidRuns } = require('../../../scripts/android/screenshot-set');
 const { parseOptions: parseAndroidOptions } = require('../../../scripts/android/screenshot');
 const { screenshotSetForPlatform } = require('../../../scripts/shared/screenshot');
@@ -28,12 +28,14 @@ const set = screenshotSetForPlatform(sharedSet, 'ios');
 
 test('the tracked screenshot set is valid', () => {
     const runs = planRuns(sharedSet, { fresh: true, outputDirectory: '/tmp/screenshots', timestamp: '2026-12-31_12-34-56' });
-    assert.equal(runs.length, set.devices.length * set.languages.length * set.themes.length + 1);
-    for (const { args } of runs) parseOptions(args, ['en']);
+    assert.equal(runs.length, set.languages.length * (set.devices.length * set.themes.length + 5));
+    for (const { args } of runs) scenePlan(parseOptions(args, ['en']), args);
     assert.equal(new Set(runs.map(run => run.output)).size, runs.length);
     assert.equal(runs.filter(run => run.args.includes('--reset')).length, set.devices.length);
     assert.equal(runs.filter(run => !run.args.includes('--skip-build')).length, 1);
-    for (const run of runs) {
+    const passages = runs.filter(run => run.output.endsWith('-john-3.png') ||
+        run.output.endsWith('-john-3-tablet-portrait.png'));
+    for (const run of passages) {
         const options = parseOptions(run.args, ['en']);
         const tablet = options.device.startsWith('iPad') && !run.output.endsWith('-tablet-portrait.png');
         assert.equal(options.orientation, tablet ? 'landscape' : 'portrait');
@@ -41,8 +43,8 @@ test('the tracked screenshot set is valid', () => {
         assert.deepEqual(options.assignments.filter(assignment => assignment.tag === 'Light vs. Darkness'),
             tablet ? [19, 20, 21].map(verse => ({ tag: 'Light vs. Darkness', verse })) : []);
     }
-    assert.ok(runs.every(run => run.args.includes('--scroll-to') && run.args.includes(set.screenshots[0].topVerse)));
-    assert.ok(runs.every(run => run.args.includes('--selected-verse') && run.args.includes(set.screenshots[0].selectedVerse)));
+    assert.ok(passages.every(run => run.args.includes('--scroll-to') && run.args.includes(set.screenshots[0].topVerse)));
+    assert.ok(passages.every(run => run.args.includes('--selected-verse') && run.args.includes(set.screenshots[0].selectedVerse)));
     assert.ok(runs.every(run => run.args.includes('--no-red-letters')));
     assert.ok(runs.every(run => run.output.includes('iPhone-') || run.output.includes('iPad-')));
     assert.ok(runs.every(run => run.output.includes('/2026-12-31_12-34-56/')));
@@ -124,6 +126,19 @@ test('the tracked portrait tablet variant is planned on both platforms', () => {
     }
 });
 
+test('the tracked gallery scenes are planned on both platforms', () => {
+    for (const [plan, parse] of [[planRuns, parseOptions], [planAndroidRuns, parseAndroidOptions]]) {
+        const options = plan(sharedSet).map(run => parse(run.args, ['en']));
+        const notes = options.filter(option => option.notes.length);
+        assert.equal(notes.length, 1);
+        assert.equal(notes[0].theme, 'dark');
+        assert.equal(notes[0].tagPanel, false);
+        for (const scene of ['tagged-verses', 'search-chart', 'installation-assistant']) {
+            assert.equal(options.filter(option => option.scene === scene).length, 1, scene);
+        }
+    }
+});
+
 test('device overrides can replace common fields without changing the source entry', () => {
     const shot = {
         ...set.screenshots[0],
@@ -162,6 +177,43 @@ test('both platforms target screenshot entries by platform, device and theme', (
         assert.equal(options.device, specialDevice);
         assert.equal(options.theme, platform === 'ios' ? 'dark' : 'light');
         assert.equal(new Set(runs.map(run => run.output)).size, runs.length);
+    }
+});
+
+test('both platforms pass and validate structured notes', () => {
+    const notes = [{ reference: 'John.3.16', text: "God's love" }];
+    const customSet = { ...set, devices: ['Phone'], themes: ['dark'],
+        screenshots: [{ name: 'notes', passage: 'John.3', notes }] };
+    for (const [plan, parse] of [[planRuns, parseOptions], [planAndroidRuns, parseAndroidOptions]]) {
+        const [run] = plan(customSet);
+        const options = parse(run.args, ['en']);
+        assert.deepEqual(options.notes, [{ verse: 16, text: "God's love" }]);
+        assert.equal(options.scrollTo, 16);
+        assert.throws(() => parse(plan({ ...customSet, screenshots: [{ ...customSet.screenshots[0],
+            notes: [{ reference: 'John.4.1', text: 'Wrong chapter' }] }] })[0].args, ['en']), /not part/);
+    }
+});
+
+test('both platforms pass and validate gallery scene options', () => {
+    const screenshots = [
+        { name: 'list', passage: 'John.3', scene: 'tagged-verses', tags: 'Love',
+            assign: 'Love:John.3.16', listTag: 'Love' },
+        { name: 'chart', passage: 'John.3', scene: 'search-chart', searchTerm: 'love' },
+        { name: 'assistant', passage: 'John.3', scene: 'installation-assistant' }
+    ];
+    const customSet = { ...set, devices: ['Phone'], themes: ['light'], screenshots };
+    for (const [plan, parse] of [[planRuns, parseOptions], [planAndroidRuns, parseAndroidOptions]]) {
+        const options = plan(customSet).map(run => parse(run.args, ['en']));
+        assert.deepEqual(options.map(option => option.scene), ['tagged-verses', 'search-chart', 'installation-assistant']);
+        assert.equal(options[0].listTag, 'Love');
+        assert.equal(options[1].searchTerm, 'love');
+        for (const invalid of [
+            ['--scene', 'unknown'], ['--scene', 'tagged-verses'], ['--scene', 'search-chart'],
+            ['--list-tag', 'Love'], ['--search-term', 'love'],
+            ['--scene', 'search-chart', '--search-term', 'love', '--tag-panel'],
+            ['--scene', 'search-chart', '--search-term', 'love', '--tags', 'Love'],
+            ['--scene', 'installation-assistant', '--scroll-to', 'John.3.16']
+        ]) assert.throws(() => parse(['--passage', 'John.3', ...invalid], ['en']));
     }
 });
 

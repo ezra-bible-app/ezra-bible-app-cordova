@@ -68,6 +68,24 @@ function parseReference(reference, parts) {
     return { book: match[1], chapter: Number(match[2]), verse: match[3] && Number(match[3]) };
 }
 
+function parseNotes(notes, passage) {
+    if (!Array.isArray(notes)) throw new Error('Notes must be an array');
+    const seen = new Set();
+    return notes.map(note => {
+        if (!note || typeof note !== 'object' || typeof note.reference !== 'string' ||
+            typeof note.text !== 'string' || !note.text.trim()) {
+            throw new Error('Each note must have a reference and non-empty text');
+        }
+        const reference = parseReference(note.reference, 3);
+        if (reference.book !== passage.book || reference.chapter !== passage.chapter) {
+            throw new Error(`${note.reference} is not part of ${passage.book}.${passage.chapter}`);
+        }
+        if (seen.has(reference.verse)) throw new Error(`Duplicate note for ${note.reference}`);
+        seen.add(reference.verse);
+        return { verse: reference.verse, text: note.text };
+    });
+}
+
 function parseOptions(argv, availableLocales, platform = 'ios', root = path.resolve(__dirname, '../..')) {
     const string = fallback => ({ type: 'string', ...(fallback !== undefined && { default: fallback }) });
     const defaults = platform === 'android'
@@ -77,7 +95,8 @@ function parseOptions(argv, availableLocales, platform = 'ios', root = path.reso
         args: argv,
         allowNegative: true,
         options: {
-            passage: string(), tags: string(''), assign: string(''), device: string(defaults.device), runtime: string(),
+            passage: string(), tags: string(''), assign: string(''), notes: string('[]'), scene: string('passage'),
+            'list-tag': string(), 'search-term': string(), device: string(defaults.device), runtime: string(),
             orientation: string(),
             locale: string('en'), translation: string('KJV'), 'translation-language': string('English'),
             repository: string('CrossWire'),
@@ -92,6 +111,13 @@ function parseOptions(argv, availableLocales, platform = 'ios', root = path.reso
     if (!values.passage) throw new Error('--passage is required');
 
     const passage = parseReference(values.passage, 2);
+    let noteFixtures;
+    try {
+        noteFixtures = JSON.parse(values.notes);
+    } catch (error) {
+        throw new Error(`Invalid --notes JSON: ${error.message}`);
+    }
+    const notes = parseNotes(noteFixtures, passage);
     const inPassage = text => {
         const reference = parseReference(text, 3);
         if (reference.book !== passage.book || reference.chapter !== passage.chapter) {
@@ -115,6 +141,30 @@ function parseOptions(argv, availableLocales, platform = 'ios', root = path.reso
     if (unknown) throw new Error(`Assigned tag "${unknown.tag}" is missing from --tags`);
     const tags = [...new Set(listedTags.length ? listedTags : assignments.map(({ tag }) => tag))];
 
+    if (!['passage', 'tagged-verses', 'search-chart', 'installation-assistant'].includes(values.scene)) {
+        throw new Error(`Unknown screenshot scene "${values.scene}"`);
+    }
+    if (values.scene === 'tagged-verses') {
+        if (!values['list-tag'] || !assignments.some(({ tag }) => tag === values['list-tag'])) {
+            throw new Error('--list-tag must identify an assigned tag');
+        }
+    } else if (values['list-tag'] !== undefined) {
+        throw new Error('--list-tag is only valid for tagged-verses');
+    }
+    if (values.scene === 'search-chart') {
+        if (!values['search-term']?.trim()) throw new Error('--search-term is required for search-chart');
+    } else if (values['search-term'] !== undefined) {
+        throw new Error('--search-term is only valid for search-chart');
+    }
+    if (notes.length && values.scene !== 'passage') throw new Error('--notes is only valid for passage');
+    if (values.scene !== 'passage' && (values['tag-panel'] || values['selected-verse'] !== undefined ||
+        values['scroll-to'] !== undefined)) {
+        throw new Error(`${values.scene} cannot verify --selected-verse, --tag-panel or --scroll-to in its final view`);
+    }
+    if (['search-chart', 'installation-assistant'].includes(values.scene) && (tags.length || assignments.length)) {
+        throw new Error(`${values.scene} cannot verify passage tags or assignments`);
+    }
+
     if (!availableLocales.includes(values.locale)) {
         throw new Error(`Unknown locale "${values.locale}", available: ${availableLocales.join(', ')}`);
     }
@@ -126,8 +176,9 @@ function parseOptions(argv, availableLocales, platform = 'ios', root = path.reso
     if (!['portrait', 'landscape'].includes(orientation)) throw new Error('--orientation must be portrait or landscape');
 
     return {
-        passage, tags, assignments,
-        scrollTo: values['scroll-to'] ? inPassage(values['scroll-to']) : assignments[0]?.verse,
+        passage, tags, assignments, notes, scene: values.scene,
+        listTag: values['list-tag'], searchTerm: values['search-term'],
+        scrollTo: values['scroll-to'] ? inPassage(values['scroll-to']) : assignments[0]?.verse ?? notes[0]?.verse,
         selectedVerse: values['selected-verse'] ? inPassage(values['selected-verse']) : null,
         device: values.device,
         orientation,
@@ -238,6 +289,6 @@ function readJson(file, fallback) {
 
 module.exports = {
     screenshotSetForPlatform, resolveScreenshot, includesScreenshot, validateScreenshotRuns,
-    parseReference, parseOptions, parseRenderedChapter, parseBookTitle, sqlString,
+    parseReference, parseNotes, parseOptions, parseRenderedChapter, parseBookTitle, sqlString,
     addSelectedVerseClasses, hasSelectedVerseClass, getPngDimensions, buildSeedSql, readJson
 };

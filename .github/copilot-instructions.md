@@ -163,6 +163,22 @@ on macOS.
 - The tag panel can already be open when the screenshot app launches, including
   in iPad landscape. Check for the `complementary` panel before tapping its
   toggle, or the test may close the requested panel instead of opening it.
+- On an iPhone 17/iOS 26.2, the screenshot test's icon-only Tags and Search
+  toolbar controls were exposed as static texts `\u{f02c}` and `\u{f002}`;
+  the search scope select opened a menu with a `Whole Bible` button, not a
+  picker wheel. Use the retained XCTest hierarchy when roles differ.
+- On the iOS 26.5 landscape iPhone helper, offscreen repository switches were
+  absent from XCTest until scrolled into view. Short drags found Lockman
+  Foundation without skipping it; after filtering modules, tapping the dialog
+  title area dismissed the keyboard and exposed the NASB switch.
+- On an iPad Pro/iOS 26.2, a search popup could expose a hittable chart to
+  XCTest while the captured screen showed only the dialog title. The screenshot
+  runner selects current-tab results and checks chart-colored pixels in the
+  captured chart frame; accessibility readiness alone is not sufficient.
+- When the prepared iOS backend manifest or native modules are stale, an
+  isolated workspace copy can run the full build without overwriting local
+  generated files. Verify installed module versions and native build phases
+  before using its XCTest products for a frontend-only iteration.
 - Running `sqlite3` on a missing `ezra.sqlite` creates an empty file. The app
   then skips copying its template and ends up with only 21 `BibleBooks`.
 - WebKit may expose one verse as multiple `StaticText` elements because of

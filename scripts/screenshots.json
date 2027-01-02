@@ -61,6 +61,49 @@
       "topVerse": "John.3.15",
       "selectedVerse": "John.3.16",
       "redLetters": false
+    },
+    {
+      "name": "john-3-notes",
+      "devices": ["Pixel 9", "iPhone 17"],
+      "themes": ["dark"],
+      "passage": "John.3",
+      "notes": [
+        {
+          "reference": "John.3.16",
+          "text": "God's love is at the heart of this promise."
+        }
+      ],
+      "tagPanel": false,
+      "topVerse": "John.3.16",
+      "redLetters": false
+    },
+    {
+      "name": "tagged-verses",
+      "devices": ["Pixel Tablet", "iPad Pro 13-inch (M5)"],
+      "themes": ["light"],
+      "scene": "tagged-verses",
+      "passage": "John.3",
+      "tags": "Love",
+      "assign": "Love:John.3.16,John.3.17",
+      "listTag": "Love",
+      "redLetters": false
+    },
+    {
+      "name": "search-chart",
+      "devices": ["Pixel Tablet", "iPad Pro 13-inch (M5)"],
+      "themes": ["light"],
+      "scene": "search-chart",
+      "passage": "John.3",
+      "searchTerm": "love",
+      "redLetters": false
+    },
+    {
+      "name": "installation-assistant",
+      "devices": ["Pixel 9", "iPhone 17"],
+      "themes": ["light"],
+      "scene": "installation-assistant",
+      "passage": "John.3",
+      "redLetters": false
     }
   ]
 }

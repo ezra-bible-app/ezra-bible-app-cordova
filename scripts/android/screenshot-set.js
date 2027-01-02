@@ -55,6 +55,10 @@ function planRuns(set, { fresh = false, outputDirectory = OUTPUT, timestamp = fo
                     if (shot.orientation) args.push('--orientation', shot.orientation);
                     if (shot.topVerse) args.push('--scroll-to', shot.topVerse);
                     if (shot.selectedVerse) args.push('--selected-verse', shot.selectedVerse);
+                    if (shot.notes !== undefined) args.push('--notes', JSON.stringify(shot.notes));
+                    if (shot.scene) args.push('--scene', shot.scene);
+                    if (shot.listTag !== undefined) args.push('--list-tag', shot.listTag);
+                    if (shot.searchTerm !== undefined) args.push('--search-term', shot.searchTerm);
                     if (shot.redLetters === true) args.push('--red-letters');
                     else if (shot.redLetters === false) args.push('--no-red-letters');
                     if (shot.tagPanel) args.push('--tag-panel');
