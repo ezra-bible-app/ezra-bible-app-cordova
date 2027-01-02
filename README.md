@@ -198,6 +198,9 @@ discard warm-up launches after installation, and alternate variant order.
 
 ## Smoke testing
 
+For generating iOS and Android screenshots, see the
+[screenshot workflow guide](tests/SCREENSHOTS.md).
+
 The shared smoke contract is defined in
 [`tests/scenarios.json`](tests/scenarios.json). Both platform
 workflows build a disposable app, run platform-specific assertions and verify
