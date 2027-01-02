@@ -65,8 +65,9 @@ a launcher ANR dialog; the Appium runner uses UiAutomator2 to reach the WebView.
 Identical scenario outcomes therefore do not imply identical execution paths.
 
 On startup, the Android integration runner retries once if logcat confirms Android killed
-the app because the Google Play Services font provider died. Other failures
-are not retried, and the normal startup and persistence assertions still apply.
+the app because the Google Play Services font provider died. The Appium runner
+does the same for each relaunch, repeating the subsequent UI assertions. Other
+failures are not retried, and pass markers are emitted only after assertions succeed.
 
 For local Android integration verification, set `EZRA_APPIUM_HOME` to an isolated npm
 package containing Appium 3.1.2, UiAutomator2 5.0.7 and WebdriverIO 9.24.0.

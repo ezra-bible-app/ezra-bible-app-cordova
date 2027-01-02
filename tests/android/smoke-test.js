@@ -28,6 +28,7 @@ const fs = require('fs');
 const path = require('path');
 const { chapterFixture, annotationsFixture } = require('../scenarios.json');
 const { dismissLauncherAnr } = require('../../scripts/android/launcher-anr');
+const { wasKilledByFontProvider, startAppWithFontProviderRetry } = require('./font-provider-retry');
 
 const PACKAGE = 'net.ezrabibleapp.cordova';
 const root = path.resolve(__dirname, '../..');
@@ -191,32 +192,6 @@ async function startAppOnce() {
   if (!(dbResult >= 0)) throw new Error(`Database initialization failed with result ${dbResult}`);
 
   return webView;
-}
-
-function wasKilledByFontProvider(log, marker) {
-  const markerIndex = log.lastIndexOf(marker);
-  if (markerIndex < 0) return false;
-  const attemptLog = log.slice(markerIndex + marker.length);
-  return /ActivityManager:\s+Killing \d+:net\.ezrabibleapp\.cordova\/\S+ \([^)]*\): depends on provider com\.google\.android\.gms\/\.fonts\.provider\.FontsProvider in dying proc com\.google\.android\.gms\.persistent\b/.test(attemptLog);
-}
-
-async function startAppWithFontProviderRetry(start, markAttempt, readLog) {
-  for (let attempt = 1; attempt <= 2; attempt++) {
-    const marker = markAttempt(attempt);
-    try {
-      return await start();
-    } catch (error) {
-      if (attempt === 2) throw error;
-      let log;
-      try {
-        log = readLog();
-      } catch (logError) {
-        throw new Error(`${error.message}; could not inspect Android log for provider failure: ${logError.message}`, { cause: error });
-      }
-      if (!wasKilledByFontProvider(log, marker)) throw error;
-      console.warn('Android killed the app when the Google font provider died; retrying startup once.');
-    }
-  }
 }
 
 let startupAttempt = 0;

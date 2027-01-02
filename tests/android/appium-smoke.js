@@ -24,6 +24,7 @@ const { parseArgs } = require('node:util');
 const { switchToWebview } = require('../shared/appium-context');
 const { findExisting, checkChapter, checkAnnotations } = require('../shared/appium-assertions');
 const { chapterFixture } = require('../scenarios.json');
+const { startAppWithFontProviderRetry } = require('./font-provider-retry');
 
 const ROOT = path.resolve(__dirname, '../..');
 const PACKAGE = 'net.ezrabibleapp.cordova';
@@ -87,37 +88,53 @@ async function switchToRelaunchedWebview(driver, switchWebview = switchToWebview
 async function prepareSeededChapter(driver) {
     const closeSelector = '.module-assistant-dialog .ui-dialog-titlebar-close';
     const verseSelector = '.verse-box[abs-verse-nr="1"] .first-bible-text';
+    let disconnected;
     await driver.waitUntil(async () => {
-        const close = await driver.$(closeSelector);
-        if (await close.isExisting() && await close.isDisplayed()) {
-            await close.click();
+        try {
+            const close = await driver.$(closeSelector);
+            if (await close.isExisting() && await close.isDisplayed()) {
+                await close.click();
+                return true;
+            }
+            for (const verse of await driver.$$(verseSelector)) {
+                if ((await verse.getText()).includes(chapterFixture.verseText)) return true;
+            }
+            return false;
+        } catch (error) {
+            if (!/disconnected: (?:not connected to DevTools|Unable to receive message from renderer)/i.test(error.message)) throw error;
+            disconnected = error;
             return true;
         }
-        for (const verse of await driver.$$(verseSelector)) {
-            if ((await verse.getText()).includes(chapterFixture.verseText)) return true;
-        }
-        return false;
     }, { timeout: 120000, timeoutMsg: 'Neither the module assistant nor John 1:1 became visible' });
+    if (disconnected) throw disconnected;
 }
 
-async function verifyVisibleAndRelaunch(driver, checks = { checkChapter, checkAnnotations }, emit = console.log, prepareChapter = async () => {}) {
+async function relaunchAndVerify(driver, verify, retry = action => action()) {
+    await retry(async () => {
+        await driver.switchContext('NATIVE_APP');
+        await driver.executeScript('mobile: terminateApp', [{ appId: PACKAGE }]);
+        await driver.executeScript('mobile: activateApp', [{ appId: PACKAGE }]);
+        await switchToRelaunchedWebview(driver);
+        await verify();
+    });
+}
+
+async function verifyVisibleAndRelaunch(driver, checks = { checkChapter, checkAnnotations }, emit = console.log, prepareChapter = async () => {}, retry) {
     await switchToWebview(driver);
     await prepareChapter(driver);
     await checks.checkChapter(driver);
     emit('EZRA_SMOKE_PASS john-1');
     await checks.checkAnnotations(driver);
     emit('EZRA_SMOKE_PASS annotations-visible');
-    await driver.switchContext('NATIVE_APP');
-    await driver.executeScript('mobile: terminateApp', [{ appId: PACKAGE }]);
-    await driver.executeScript('mobile: activateApp', [{ appId: PACKAGE }]);
-    await switchToRelaunchedWebview(driver);
-    await prepareChapter(driver);
-    await checks.checkChapter(driver);
-    await checks.checkAnnotations(driver);
+    await relaunchAndVerify(driver, async () => {
+        await prepareChapter(driver);
+        await checks.checkChapter(driver);
+        await checks.checkAnnotations(driver);
+    }, retry);
     emit('EZRA_SMOKE_PASS annotations-relaunch');
 }
 
-async function verifySeededPrivacy(driver, readSettings, emit = console.log) {
+async function verifySeededPrivacy(driver, readSettings, emit = console.log, retry) {
     await switchToWebview(driver);
     await findExisting(driver, '.privacy-options-dialog', 300000);
     emit('EZRA_SMOKE_PASS startup');
@@ -130,16 +147,14 @@ async function verifySeededPrivacy(driver, readSettings, emit = console.log) {
         return settings.firstStartDone === true && settings.sendCrashReports === false;
     }, { timeout: 30000, timeoutMsg: 'Privacy settings were not persisted' });
     emit('EZRA_SMOKE_PASS privacy-confirmed');
-    await driver.switchContext('NATIVE_APP');
-    await driver.executeScript('mobile: terminateApp', [{ appId: PACKAGE }]);
-    await driver.executeScript('mobile: activateApp', [{ appId: PACKAGE }]);
-    await switchToRelaunchedWebview(driver);
-    await findExisting(driver, '.verse-box[abs-verse-nr="1"]', 120000);
-    const privacy = await driver.$('.privacy-options-dialog');
-    const settings = await readSettings();
-    if (await privacy.isExisting() || settings.firstStartDone !== true || settings.sendCrashReports !== false) {
-        throw new Error('Privacy settings did not persist after relaunch');
-    }
+    await relaunchAndVerify(driver, async () => {
+        await findExisting(driver, '.verse-box[abs-verse-nr="1"]', 120000);
+        const privacy = await driver.$('.privacy-options-dialog');
+        const settings = await readSettings();
+        if (await privacy.isExisting() || settings.firstStartDone !== true || settings.sendCrashReports !== false) {
+            throw new Error('Privacy settings did not persist after relaunch');
+        }
+    }, retry);
     emit('EZRA_SMOKE_PASS privacy-relaunch');
 }
 
@@ -181,19 +196,25 @@ async function main(argv) {
                 'appium:showChromedriverLog': true
             }
         });
+        const adb = args => execFileSync('adb', ['-s', serial, ...args], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, timeout: 60000 });
+        let relaunchAttempt = 0;
+        const retryRelaunch = action => startAppWithFontProviderRetry(action, () => {
+            const marker = `ezra-appium-relaunch-${process.pid}-${++relaunchAttempt}`;
+            adb(['shell', 'log', '-t', 'EzraSmoke', marker]);
+            return marker;
+        }, () => adb(['logcat', '-d', '-v', 'threadtime', '-b', 'main,system,crash']));
         if (values.seeded) {
-            const adb = args => execFileSync('adb', ['-s', serial, ...args], { encoding: 'utf8' });
             const readSettings = async () => {
                 try { return JSON.parse(adb(['exec-out', 'run-as', PACKAGE, 'cat', 'files/ezra/config.json'])); }
                 catch (_) { return {}; }
             };
-            await verifySeededPrivacy(driver, readSettings);
+            await verifySeededPrivacy(driver, readSettings, undefined, retryRelaunch);
             for (const file of ['mods.d/kjv.conf', 'modules/texts/ztext/kjv/nt.bzz']) {
                 adb(['shell', 'run-as', PACKAGE, 'test', '-s', `files/ezra/sword/${file}`]);
             }
             console.log('EZRA_SMOKE_PASS kjv-present');
         }
-        await verifyVisibleAndRelaunch(driver, undefined, undefined, values.seeded ? prepareSeededChapter : undefined);
+        await verifyVisibleAndRelaunch(driver, undefined, undefined, values.seeded ? prepareSeededChapter : undefined, retryRelaunch);
         checkForCrashes(serial);
         console.log('Android Appium chapter and annotations passed before and after relaunch.');
     } finally {

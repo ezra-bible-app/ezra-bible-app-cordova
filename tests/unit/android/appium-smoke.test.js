@@ -21,6 +21,7 @@ const test = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
 const { findEmulator, checkForCrashes, switchToRelaunchedWebview, prepareSeededChapter, verifyVisibleAndRelaunch, verifySeededPrivacy } = require('../../android/appium-smoke');
+const { startAppWithFontProviderRetry } = require('../../android/font-provider-retry');
 const { verifyResults } = require('../../smoke-contract');
 const contract = require('../../scenarios.json');
 
@@ -67,6 +68,17 @@ test('seeded Android preparation does not pass when neither assistant nor chapte
         $$: async () => [{ getText: async () => '' }]
     };
     await assert.rejects(prepareSeededChapter(driver), /timed out/);
+});
+
+test('seeded Android preparation surfaces a disconnected WebView without waiting for timeout', async () => {
+    const disconnected = new Error('disconnected: not connected to DevTools');
+    let polls = 0;
+    const driver = {
+        waitUntil: async callback => { polls++; assert.equal(await callback(), true); },
+        $: async () => { throw disconnected; }
+    };
+    await assert.rejects(prepareSeededChapter(driver), error => error === disconnected);
+    assert.equal(polls, 1);
 });
 
 test('assistant preparation failure does not emit a chapter marker', async () => {
@@ -139,6 +151,92 @@ test('Android Appium checks the fixture on both sides of a relaunch', async () =
         'annotations', 'EZRA_SMOKE_PASS annotations-visible', 'NATIVE_APP', 'mobile: terminateApp',
         'mobile: activateApp', 'WEBVIEW_net.ezrabibleapp.cordova', 'prepare', 'chapter', 'annotations',
         'EZRA_SMOKE_PASS annotations-relaunch']);
+});
+
+test('Android Appium retries a provider-killed relaunch and repeats the chapter and annotation checks', async () => {
+    const markers = [];
+    const calls = [];
+    let relaunches = 0;
+    let attempts = 0;
+    const driver = {
+        getContexts: async () => ['NATIVE_APP', 'WEBVIEW_test'],
+        switchContext: async context => calls.push(context),
+        executeScript: async command => {
+            calls.push(command);
+            if (command === 'mobile: activateApp') relaunches++;
+        }
+    };
+    const checks = {
+        checkChapter: async () => { calls.push('chapter'); },
+        checkAnnotations: async () => { calls.push('annotations'); }
+    };
+    const prepare = async () => {
+        calls.push('prepare');
+        if (relaunches === 1) throw new Error('disconnected: not connected to DevTools');
+    };
+    const providerDeath = 'I ActivityManager: Killing 6091:net.ezrabibleapp.cordova/u0a192 (adj 0): ' +
+        'depends on provider com.google.android.gms/.fonts.provider.FontsProvider in dying proc com.google.android.gms.persistent (adj -10000)';
+    const retry = action => startAppWithFontProviderRetry(action, () => `marker-${++attempts}`,
+        () => `marker-1\n${providerDeath}`);
+    await verifyVisibleAndRelaunch(driver, checks, marker => markers.push(marker), prepare, retry);
+    assert.equal(relaunches, 2);
+    assert.equal(attempts, 2);
+    assert.equal(calls.filter(call => call === 'chapter').length, 2);
+    assert.equal(calls.filter(call => call === 'annotations').length, 2);
+    assert.deepEqual(markers, ['EZRA_SMOKE_PASS john-1', 'EZRA_SMOKE_PASS annotations-visible', 'EZRA_SMOKE_PASS annotations-relaunch']);
+});
+
+test('Android Appium does not pass or retry an unrelated relaunch failure', async () => {
+    const markers = [];
+    let attempts = 0;
+    let relaunches = 0;
+    const driver = {
+        getContexts: async () => ['NATIVE_APP', 'WEBVIEW_test'],
+        switchContext: async () => {},
+        executeScript: async command => { if (command === 'mobile: activateApp') relaunches++; }
+    };
+    const failure = new Error('missing persisted note');
+    const checks = {
+        checkChapter: async () => {},
+        checkAnnotations: async () => { if (relaunches) throw failure; }
+    };
+    const retry = action => startAppWithFontProviderRetry(action, () => `marker-${++attempts}`,
+        () => 'marker-1\nunrelated failure');
+    await assert.rejects(verifyVisibleAndRelaunch(driver, checks, marker => markers.push(marker), undefined, retry),
+        error => error === failure);
+    assert.equal(attempts, 1);
+    assert.deepEqual(markers, ['EZRA_SMOKE_PASS john-1', 'EZRA_SMOKE_PASS annotations-visible']);
+});
+
+test('Android Appium retries a provider-killed privacy relaunch before emitting its marker', async () => {
+    const markers = [];
+    let confirmed = false;
+    let relaunches = 0;
+    let attempts = 0;
+    const driver = {
+        getContexts: async () => ['NATIVE_APP', 'WEBVIEW_test'],
+        switchContext: async () => {},
+        executeScript: async command => { if (command === 'mobile: activateApp') relaunches++; },
+        waitUntil: async callback => assert.equal(await callback(), true),
+        $: async selector => {
+            if (selector === '.verse-box[abs-verse-nr="1"]' && relaunches === 1) {
+                throw new Error('disconnected: not connected to DevTools');
+            }
+            return {
+                isExisting: async () => selector !== '.privacy-options-dialog' || !confirmed,
+                isSelected: async () => false,
+                click: async () => { confirmed = true; }
+            };
+        }
+    };
+    const providerDeath = 'I ActivityManager: Killing 6091:net.ezrabibleapp.cordova/u0a192 (adj 0): ' +
+        'depends on provider com.google.android.gms/.fonts.provider.FontsProvider in dying proc com.google.android.gms.persistent (adj -10000)';
+    const retry = action => startAppWithFontProviderRetry(action, () => `marker-${++attempts}`,
+        () => `marker-1\n${providerDeath}`);
+    await verifySeededPrivacy(driver, async () => ({ firstStartDone: confirmed, sendCrashReports: false }),
+        marker => markers.push(marker), retry);
+    assert.equal(relaunches, 2);
+    assert.deepEqual(markers, ['EZRA_SMOKE_PASS startup', 'EZRA_SMOKE_PASS privacy-confirmed', 'EZRA_SMOKE_PASS privacy-relaunch']);
 });
 
 test('Appium failure cannot satisfy the Android smoke contract', async () => {
