@@ -135,3 +135,16 @@ test('escapes tag titles and shares one reference per verse', () => {
     assert.equal(sql.match(/INSERT INTO VerseReferences/g).length, 1);
     assert.throws(() => buildSeedSql(passage, ['Love'], [{ tag: 'Love', verse: 99 }], []), /does not exist/);
 });
+
+test('shared seeder creates note-only references and reuses tagged references', () => {
+    const { buildSeedSql: buildSharedSeedSql } = require('../../../scripts/shared/screenshot');
+    const passage = { book: 'John', chapter: 3 };
+    const sql = buildSharedSeedSql(passage, ['Love'], [{ tag: 'Love', verse: 16 }],
+        [{ verse: 16, absolute: 91 }, { verse: 17, absolute: 92 }], new Date('2027-01-02T00:00:00Z'),
+        [{ verse: 16, text: "God's love" }, { verse: 17, text: 'A second note' }]);
+    assert.equal(sql.match(/INSERT INTO VerseReferences/g).length, 2);
+    assert.match(sql, /VALUES \(1, 'God''s love', NULL,/);
+    assert.match(sql, /VALUES \(2, 'A second note', NULL,/);
+    assert.throws(() => buildSharedSeedSql(passage, [], [], [], new Date(),
+        [{ verse: 99, text: 'Missing' }]), /does not exist/);
+});

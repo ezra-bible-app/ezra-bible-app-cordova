@@ -22,7 +22,7 @@ const fs = require('fs');
 const path = require('path');
 const { parseArgs } = require('util');
 const { parseOptions, screenshotSimulatorPrefix } = require('./screenshot');
-const { screenshotSetForPlatform, resolveScreenshot } = require('../shared/screenshot');
+const { screenshotSetForPlatform, resolveScreenshot, includesScreenshot, validateScreenshotRuns } = require('../shared/screenshot');
 
 const ROOT = path.resolve(__dirname, '../..');
 const OUTPUT = path.join(ROOT, 'screenshots');
@@ -70,6 +70,7 @@ function planRuns(set, { fresh = false, outputDirectory = OUTPUT, timestamp = fo
             for (const theme of set.themes) {
                 for (const screenshot of set.screenshots) {
                     const shot = resolveScreenshot(screenshot, device);
+                    if (!includesScreenshot(shot, 'ios', device, theme)) continue;
                     if (!/^[\w.-]+$/.test(shot.name || '')) throw new Error(`Invalid screenshot name "${shot.name}"`);
                     const deviceName = device.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '');
                     const output = path.join(runDirectory,
@@ -93,7 +94,7 @@ function planRuns(set, { fresh = false, outputDirectory = OUTPUT, timestamp = fo
             }
         }
     }
-    return runs;
+    return validateScreenshotRuns(runs, 'ios');
 }
 
 function main(argv) {

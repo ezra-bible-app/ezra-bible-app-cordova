@@ -133,6 +133,13 @@ comma-separated tags and semicolon-separated assignments as the common fields.
 The iPad and Android tablet configurations use this to add `Light vs. Darkness`
 to John 3:19-21 without changing the phone screenshots.
 
+Entries can also restrict the set matrix using `platforms` (`ios` or `android`),
+`devices` (exact device names) and `themes` (`light` or `dark`) arrays. Omitted
+fields match all values. For example, `"themes": ["dark"]` generates only dark
+variants for that entry; `"platforms": ["ios"]` excludes it from Android.
+Each platform's set must produce at least one image, and duplicate output names
+are rejected before any device is started.
+
 ### iOS test performance
 
 The iOS smoke and screenshot workflows avoid repeated work where the assertions

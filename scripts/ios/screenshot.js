@@ -143,32 +143,7 @@ function getPngDimensions(image) {
     return { width: image.readUInt32BE(16), height: image.readUInt32BE(20) };
 }
 
-function buildSeedSql(passage, tags, assignments, verses, date = new Date()) {
-    const now = sqlString(date.toISOString().replace('T', ' ').replace('Z', ' +00:00'));
-    const sql = ['BEGIN;', ...['VerseTags', 'TagGroupMembers', 'Tags', 'Notes', 'VerseReferences']
-        .map(table => `DELETE FROM ${table};`)];
-    tags.forEach((tag, index) => sql.push(
-        `INSERT INTO Tags (id, title, createdAt, updatedAt) VALUES (${index + 1}, ${sqlString(tag)}, ${now}, ${now});`));
-
-    const referenceIds = new Map();
-    const links = new Set();
-    for (const { tag, verse } of assignments) {
-        const rendered = verses.find(candidate => candidate.verse === verse);
-        if (!rendered) throw new Error(`Verse ${passage.book}.${passage.chapter}.${verse} does not exist`);
-        if (!referenceIds.has(verse)) {
-            referenceIds.set(verse, referenceIds.size + 1);
-            sql.push('INSERT INTO VerseReferences (id, bibleBookId, chapter, verseNr, absoluteVerseNrEng, absoluteVerseNrHeb) ' +
-                `SELECT ${referenceIds.get(verse)}, id, ${passage.chapter}, ${verse}, ${rendered.absolute}, ${rendered.absolute} ` +
-                `FROM BibleBooks WHERE shortTitle = ${sqlString(passage.book)};`);
-        }
-        links.add(`(${referenceIds.get(verse)}, ${tags.indexOf(tag) + 1}, ${now}, ${now})`);
-    }
-    if (links.size) {
-        sql.push(`INSERT INTO VerseTags (verseReferenceId, tagId, createdAt, updatedAt) VALUES ${[...links].join(', ')};`);
-    }
-    sql.push('COMMIT;');
-    return sql.join('\n');
-}
+const { buildSeedSql } = sharedScreenshot;
 
 function simctl(...args) {
     return execFileSync('xcrun', ['simctl', ...args], { encoding: 'utf8' }).trim();

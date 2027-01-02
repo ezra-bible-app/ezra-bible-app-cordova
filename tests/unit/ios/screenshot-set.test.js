@@ -125,6 +125,47 @@ test('device overrides can replace common fields without changing the source ent
     assert.equal(shot.tags, 'Love,Salvation');
 });
 
+test('both platforms target screenshot entries by platform, device and theme', () => {
+    const targeted = {
+        ...set,
+        devices: { ios: ['iPhone 17', 'iPad Pro'], android: ['Pixel 9', 'Pixel Tablet'] },
+        screenshots: [
+            { name: 'all', passage: 'John.3' },
+            { name: 'ios-dark', passage: 'John.3', platforms: ['ios'], themes: ['dark'], devices: ['iPad Pro'] },
+            { name: 'android-light', passage: 'John.3', platforms: ['android'], themes: ['light'], devices: ['Pixel Tablet'] }
+        ]
+    };
+    for (const [plan, parse, platform, specialDevice] of [
+        [planRuns, parseOptions, 'ios', 'iPad Pro'],
+        [planAndroidRuns, parseAndroidOptions, 'android', 'Pixel Tablet']
+    ]) {
+        const runs = plan(targeted);
+        assert.equal(runs.length, 5);
+        const special = runs.find(run => run.output.includes(`${platform}-`));
+        const options = parse(special.args, ['en']);
+        assert.equal(options.device, specialDevice);
+        assert.equal(options.theme, platform === 'ios' ? 'dark' : 'light');
+        assert.equal(new Set(runs.map(run => run.output)).size, runs.length);
+    }
+});
+
+test('both platforms reject invalid screenshot targeting', () => {
+    for (const plan of [planRuns, planAndroidRuns]) {
+        for (const invalid of [{ platforms: ['desktop'] }, { devices: [] }, { themes: ['sepia'] }, { devices: 'Phone' }]) {
+            assert.throws(() => plan({ ...set, screenshots: [{ name: 'invalid', passage: 'John.3', ...invalid }] }), /invalid/);
+        }
+    }
+});
+
+test('both platforms reject empty plans and duplicate output names', () => {
+    for (const plan of [planRuns, planAndroidRuns]) {
+        assert.throws(() => plan({ ...set, screenshots: [{ name: 'missing', passage: 'John.3', devices: ['Missing'] }] }),
+            /No screenshots match/);
+        const duplicate = { name: 'same', passage: 'John.3' };
+        assert.throws(() => plan({ ...set, screenshots: [duplicate, duplicate] }), /Duplicate screenshot output/);
+    }
+});
+
 test('rejects unsafe names and empty lists', () => {
     assert.throws(() => planRuns({ ...set, screenshots: [{ name: '../x', passage: 'John.3' }] }), /Invalid screenshot name/);
     assert.throws(() => planRuns({ ...set, devices: [] }), /devices/);

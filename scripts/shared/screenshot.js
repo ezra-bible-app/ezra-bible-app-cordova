@@ -34,6 +34,32 @@ function resolveScreenshot(shot, device) {
     };
 }
 
+function includesScreenshot(shot, platform, device, theme) {
+    for (const [field, allowed] of [
+        ['platforms', ['ios', 'android']], ['devices', null], ['themes', ['light', 'dark']]
+    ]) {
+        const values = shot[field];
+        if (values === undefined) continue;
+        if (!Array.isArray(values) || !values.length || values.some(value =>
+            typeof value !== 'string' || !value.trim() || (allowed && !allowed.includes(value)))) {
+            throw new Error(`Screenshot ${shot.name || '(unnamed)'}: invalid ${field}`);
+        }
+    }
+    return (!shot.platforms || shot.platforms.includes(platform)) &&
+        (!shot.devices || shot.devices.includes(device)) &&
+        (!shot.themes || shot.themes.includes(theme));
+}
+
+function validateScreenshotRuns(runs, platform) {
+    if (!runs.length) throw new Error(`No screenshots match the ${platform} set`);
+    const outputs = new Set();
+    for (const { output } of runs) {
+        if (outputs.has(output)) throw new Error(`Duplicate screenshot output: ${output}`);
+        outputs.add(output);
+    }
+    return runs;
+}
+
 function parseReference(reference, parts) {
     const match = /^([1-3]?[A-Za-z]+)\.([1-9]\d{0,2})(?:\.([1-9]\d{0,2}))?$/.exec(reference);
     if (!match || (match[3] !== undefined) !== (parts === 3)) {
@@ -176,7 +202,7 @@ function getPngDimensions(image) {
     return { width: image.readUInt32BE(16), height: image.readUInt32BE(20) };
 }
 
-function buildSeedSql(passage, tags, assignments, verses, date = new Date()) {
+function buildSeedSql(passage, tags, assignments, verses, date = new Date(), notes = []) {
     const now = sqlString(date.toISOString().replace('T', ' ').replace('Z', ' +00:00'));
     const sql = ['BEGIN;', ...['VerseTags', 'TagGroupMembers', 'Tags', 'Notes', 'VerseReferences']
         .map(table => `DELETE FROM ${table};`)];
@@ -184,7 +210,7 @@ function buildSeedSql(passage, tags, assignments, verses, date = new Date()) {
         `INSERT INTO Tags (id, title, createdAt, updatedAt) VALUES (${index + 1}, ${sqlString(tag)}, ${now}, ${now});`));
     const referenceIds = new Map();
     const links = new Set();
-    for (const { tag, verse } of assignments) {
+    for (const { verse } of [...assignments, ...notes]) {
         const rendered = verses.find(candidate => candidate.verse === verse);
         if (!rendered) throw new Error(`Verse ${passage.book}.${passage.chapter}.${verse} does not exist`);
         if (!referenceIds.has(verse)) {
@@ -193,9 +219,15 @@ function buildSeedSql(passage, tags, assignments, verses, date = new Date()) {
                 `SELECT ${referenceIds.get(verse)}, id, ${passage.chapter}, ${verse}, ${rendered.absolute}, ${rendered.absolute} ` +
                 `FROM BibleBooks WHERE shortTitle = ${sqlString(passage.book)};`);
         }
+    }
+    for (const { tag, verse } of assignments) {
         links.add(`(${referenceIds.get(verse)}, ${tags.indexOf(tag) + 1}, ${now}, ${now})`);
     }
     if (links.size) sql.push(`INSERT INTO VerseTags (verseReferenceId, tagId, createdAt, updatedAt) VALUES ${[...links].join(', ')};`);
+    for (const { verse, text } of notes) {
+        sql.push('INSERT INTO Notes (verseReferenceId, text, noteFileId, createdAt, updatedAt) ' +
+            `VALUES (${referenceIds.get(verse)}, ${sqlString(text)}, NULL, ${now}, ${now});`);
+    }
     sql.push('COMMIT;');
     return sql.join('\n');
 }
@@ -205,6 +237,7 @@ function readJson(file, fallback) {
 }
 
 module.exports = {
-    screenshotSetForPlatform, resolveScreenshot, parseReference, parseOptions, parseRenderedChapter, parseBookTitle, sqlString,
+    screenshotSetForPlatform, resolveScreenshot, includesScreenshot, validateScreenshotRuns,
+    parseReference, parseOptions, parseRenderedChapter, parseBookTitle, sqlString,
     addSelectedVerseClasses, hasSelectedVerseClass, getPngDimensions, buildSeedSql, readJson
 };
